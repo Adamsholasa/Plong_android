@@ -199,6 +199,8 @@ class SocialMediaScanner @Inject constructor(
             finalBytesFreed = finalFreed,
             requiresUserConfirmationUris = deletionResult.requiresUserConfirmationUris,
             status = status,
+            failedTargetNames = deletionResult.failedTargetNames,
+            unsupportedNonMediaCount = deletionResult.unsupportedNonMediaCount,
         )
     }
 

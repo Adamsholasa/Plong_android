@@ -7,6 +7,9 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.format.ByteSizeFormatter
+import com.plong.core.common.safety.DeleteOperationState
+import com.plong.core.common.safety.DeleteOperationStateResolver
 import com.plong.core.datastore.PlongPreferencesDataSource
 import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.scanner.model.SocialMediaCategory
@@ -41,13 +44,19 @@ data class SosmedUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isCleaning: Boolean = false,
+    val deleteOperationState: DeleteOperationState = DeleteOperationState.IDLE,
     val allItems: List<SocialMediaItem> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
     val previewItem: SocialMediaItem? = null,
+    val lastDeletedCount: Int = 0,
+    val lastSkippedCount: Int = 0,
+    val lastFailedCount: Int = 0,
+    val failedItemNames: List<String> = emptyList(),
     val resultMessage: String? = null,
     val errorMessage: String? = null,
     val errorShakeTrigger: Int = 0,
     val pendingConfirmationUris: List<Uri> = emptyList(),
+    val pendingConfirmationRequestId: Long = 0L,
 ) {
     val isCurrentPlatformSafGranted: Boolean
         get() = when (activePlatform) {
@@ -117,6 +126,8 @@ class SosmedViewModel @Inject constructor(
             it.copy(
                 activePlatform = platform,
                 selectedIds = emptySet(),
+                deleteOperationState = DeleteOperationState.IDLE,
+                failedItemNames = emptyList(),
                 resultMessage = null,
                 errorMessage = null,
             )
@@ -163,11 +174,25 @@ class SosmedViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            withContext(ioDispatcher) {
-                runCatching {
+            val permissionGranted = withContext(ioDispatcher) {
+                try {
                     val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     context.contentResolver.takePersistableUriPermission(uri, flags)
+                    true
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: Exception) {
+                    false
                 }
+            }
+            if (!permissionGranted) {
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Gagal menyimpan izin permanen folder SAF. Coba pilih ulang foldernya ya.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
+                return@launch
             }
             when (_uiState.value.activePlatform) {
                 SocialPlatform.WHATSAPP -> preferencesDataSource.setWaSafTreeUri(uri.toString())
@@ -263,26 +288,105 @@ class SosmedViewModel @Inject constructor(
         if (targets.isEmpty()) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isCleaning = true, errorMessage = null, resultMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isCleaning = true,
+                    deleteOperationState = DeleteOperationState.PROCESSING,
+                    errorMessage = null,
+                    resultMessage = null,
+                    failedItemNames = emptyList(),
+                    pendingConfirmationUris = emptyList(),
+                )
+            }
             try {
                 val result = socialMediaScanner.clean(
                     platform = state.activePlatform,
                     items = targets,
                 )
-                val deletedText = com.plong.core.common.format.ByteSizeFormatter.format(result.finalBytesFreed)
+                val opState = DeleteOperationStateResolver.resolveAfterEngineExecution(
+                    deletedCount = result.deletedItemsCount,
+                    skippedCount = result.skippedItemsCount,
+                    failedCount = result.failedItemsCount,
+                    pendingConfirmationCount = result.requiresUserConfirmationUris.size,
+                )
+                val deletedText = ByteSizeFormatter.format(result.finalBytesFreed)
+
+                val resultMsg = when (opState) {
+                    DeleteOperationState.AWAITING_CONFIRMATION ->
+                        "Menunggu konfirmasi hapus Android (${result.requiresUserConfirmationUris.size} media ${state.activePlatform.label})..."
+
+                    DeleteOperationState.SUCCESS ->
+                        "Plong! $deletedText media ${state.activePlatform.label} berhasil diusir ✨"
+
+                    DeleteOperationState.PARTIAL -> buildString {
+                        if (result.deletedItemsCount > 0) {
+                            append("$deletedText (${result.deletedItemsCount} item) berhasil dihapus. ")
+                        }
+                        if (result.unsupportedNonMediaCount > 0) {
+                            append("${result.unsupportedNonMediaCount} dokumen non-media butuh izin folder SAF. ")
+                        } else if (result.failedItemsCount > 0) {
+                            append("${result.failedItemsCount} item gagal dihapus. ")
+                        }
+                        if (result.skippedItemsCount > 0) {
+                            append("${result.skippedItemsCount} item dilewati (dilindungi/Whitelist).")
+                        }
+                    }.trim()
+
+                    DeleteOperationState.FAILED, DeleteOperationState.CANCELLED,
+                    DeleteOperationState.IDLE, DeleteOperationState.PROCESSING -> null
+                }
+
+                val errorMsg = if (opState == DeleteOperationState.FAILED) {
+                    if (result.unsupportedNonMediaCount > 0) {
+                        "${result.unsupportedNonMediaCount} file non-media tidak didukung dialog MediaStore. Berikan izin folder SAF ${state.activePlatform.label} di atas ya."
+                    } else {
+                        "Belum ada media yang berhasil dihapus (${result.failedItemsCount} gagal). Pastikan izin folder masih aktif ya."
+                    }
+                } else {
+                    null
+                }
+
                 _uiState.update {
                     it.copy(
                         isCleaning = false,
-                        selectedIds = emptySet(),
-                        resultMessage = "Plong! $deletedText media ${state.activePlatform.label} berhasil diusir ✨",
+                        deleteOperationState = opState,
+                        selectedIds = if (opState == DeleteOperationState.AWAITING_CONFIRMATION) {
+                            it.selectedIds
+                        } else {
+                            emptySet()
+                        },
+                        lastDeletedCount = result.deletedItemsCount,
+                        lastSkippedCount = result.skippedItemsCount,
+                        lastFailedCount = result.failedItemsCount,
+                        failedItemNames = result.failedTargetNames,
+                        resultMessage = resultMsg,
+                        errorMessage = errorMsg,
+                        errorShakeTrigger = if (errorMsg != null) it.errorShakeTrigger + 1 else it.errorShakeTrigger,
                         pendingConfirmationUris = result.requiresUserConfirmationUris,
+                        pendingConfirmationRequestId = if (result.requiresUserConfirmationUris.isNotEmpty()) {
+                            it.pendingConfirmationRequestId + 1L
+                        } else {
+                            it.pendingConfirmationRequestId
+                        },
                     )
                 }
-                scanCurrentPlatform()
+
+                if (opState != DeleteOperationState.AWAITING_CONFIRMATION) {
+                    scanCurrentPlatform()
+                }
+            } catch (cancelled: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        isCleaning = false,
+                        deleteOperationState = DeleteOperationState.CANCELLED,
+                    )
+                }
+                throw cancelled
             } catch (_: Exception) {
                 _uiState.update {
                     it.copy(
                         isCleaning = false,
+                        deleteOperationState = DeleteOperationState.FAILED,
                         errorMessage = "Sebagian media belum bisa dihapus. Pastikan izin folder masih aktif ya.",
                         errorShakeTrigger = it.errorShakeTrigger + 1,
                     )
@@ -291,10 +395,69 @@ class SosmedViewModel @Inject constructor(
         }
     }
 
-    fun onSystemDeleteConfirmed(success: Boolean) {
-        _uiState.update { it.copy(pendingConfirmationUris = emptyList()) }
-        if (success) {
+    fun onSystemDeleteConfirmed(confirmed: Boolean) {
+        val current = _uiState.value
+        val pendingCount = current.pendingConfirmationUris.size
+        val opState = DeleteOperationStateResolver.resolveAfterConfirmationResult(
+            confirmedByUser = confirmed,
+            priorDeletedCount = current.lastDeletedCount,
+            priorFailedCount = current.lastFailedCount,
+            priorSkippedCount = current.lastSkippedCount,
+        )
+
+        if (confirmed) {
+            val totalDeleted = current.lastDeletedCount + pendingCount
+            _uiState.update {
+                it.copy(
+                    pendingConfirmationUris = emptyList(),
+                    selectedIds = emptySet(),
+                    deleteOperationState = opState,
+                    lastDeletedCount = totalDeleted,
+                    resultMessage = if (opState == DeleteOperationState.PARTIAL) {
+                        "$totalDeleted media ${current.activePlatform.label} berhasil dihapus setelah konfirmasi, sebagian gagal/dilewati."
+                    } else {
+                        "Plong! $totalDeleted media ${current.activePlatform.label} berhasil dihapus setelah konfirmasi ✨"
+                    },
+                    errorMessage = null,
+                )
+            }
             scanCurrentPlatform()
+        } else {
+            _uiState.update {
+                it.copy(
+                    pendingConfirmationUris = emptyList(),
+                    deleteOperationState = opState,
+                    resultMessage = if (current.lastDeletedCount > 0) {
+                        "Dialog hapus dibatalkan. ${current.lastDeletedCount} item sebelumnya sudah terhapus, sisanya tetap aman."
+                    } else {
+                        "Penghapusan dibatalkan di dialog sistem. Tidak ada file yang dihapus."
+                    },
+                    errorMessage = null,
+                )
+            }
+            if (current.lastDeletedCount > 0) {
+                scanCurrentPlatform()
+            }
+        }
+    }
+
+    fun onSystemDeleteLaunchFailed(reason: String) {
+        val current = _uiState.value
+        val opState = DeleteOperationStateResolver.resolveAfterConfirmationLaunchError(
+            priorDeletedCount = current.lastDeletedCount,
+        )
+        _uiState.update {
+            it.copy(
+                pendingConfirmationUris = emptyList(),
+                deleteOperationState = opState,
+                resultMessage = if (opState == DeleteOperationState.PARTIAL) {
+                    "${current.lastDeletedCount} item sebelumnya sudah terhapus, namun konfirmasi sistem gagal dibuka."
+                } else {
+                    null
+                },
+                errorMessage = reason,
+                errorShakeTrigger = it.errorShakeTrigger + 1,
+            )
         }
     }
 

@@ -79,4 +79,25 @@ class WhitelistMatcherTest {
         assertTrue(WhitelistMatcher.isWhitelisted("Download/Penting/invoice.pdf", whitelist))
         assertFalse(WhitelistMatcher.isWhitelisted("Download/PentingBanget/invoice.pdf", whitelist))
     }
+
+    @Test
+    fun segmentBoundary_documentsKerjaProtectsChildrenButNotDocumentsKerja2() {
+        val whitelistDirect = setOf("Documents/Kerja")
+        val whitelistTrailingSlash = setOf("Documents/Kerja/")
+        val whitelistSaf = setOf(
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FKerja",
+        )
+
+        for (wl in listOf(whitelistDirect, whitelistTrailingSlash, whitelistSaf)) {
+            assertTrue(WhitelistMatcher.isWhitelisted("Documents/Kerja/file.pdf", wl))
+            assertTrue(WhitelistMatcher.isWhitelisted("Documents/Kerja/Sub/deep.pdf", wl))
+            assertTrue(WhitelistMatcher.isWhitelisted("/storage/emulated/0/Documents/Kerja/file.pdf", wl))
+            assertTrue(WhitelistMatcher.isWhitelisted("documents/kerja/FILE.PDF", wl))
+
+            assertFalse(WhitelistMatcher.isWhitelisted("Documents/Kerja2/file.pdf", wl))
+            assertFalse(WhitelistMatcher.isWhitelisted("/storage/emulated/0/Documents/Kerja2/file.pdf", wl))
+            assertFalse(WhitelistMatcher.isWhitelisted("Documents/Kerja_Backup/file.pdf", wl))
+            assertFalse(WhitelistMatcher.isWhitelisted("Documents/Kerja.pdf", wl))
+        }
+    }
 }

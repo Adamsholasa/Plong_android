@@ -34,7 +34,7 @@ data class CoolerUiState(
     val temperatureC: Float? = null,
     val batteryPercent: Int = 0,
     val isCharging: Boolean = false,
-    val thermalLevel: ThermalLevel = ThermalLevel.NORMAL,
+    val thermalLevel: ThermalLevel = ThermalLevel.UNAVAILABLE,
     val trendTemperatures: List<Float> = emptyList(),
     val hasUsagePermission: Boolean = false,
     val isLoadingApps: Boolean = true,
@@ -87,10 +87,17 @@ class CoolerViewModel @Inject constructor(
             batteryThermalMonitor.observeThermalState()
                 .catch { /* Ignore transient broadcast error */ }
                 .collect { snapshot ->
+                    val validTemp = snapshot.temperatureC?.takeIf {
+                        com.plong.engine.thermal.ThermalLevelMapper.isValidTemperature(it)
+                    }
                     _uiState.update { state ->
-                        val updatedTrend = (state.trendTemperatures + snapshot.temperatureC).takeLast(24)
+                        val updatedTrend = if (validTemp != null) {
+                            (state.trendTemperatures + validTemp).takeLast(24)
+                        } else {
+                            state.trendTemperatures
+                        }
                         state.copy(
-                            temperatureC = snapshot.temperatureC,
+                            temperatureC = validTemp,
                             batteryPercent = snapshot.batteryPercent,
                             isCharging = snapshot.isCharging,
                             thermalLevel = snapshot.level,
@@ -98,7 +105,7 @@ class CoolerViewModel @Inject constructor(
                         )
                     }
                     val now = snapshot.recordedAtEpochMs
-                    if (now - lastRecordedAtMs >= SAMPLE_RECORD_MIN_INTERVAL_MS) {
+                    if (validTemp != null && now - lastRecordedAtMs >= SAMPLE_RECORD_MIN_INTERVAL_MS) {
                         lastRecordedAtMs = now
                         runCatching { batteryThermalMonitor.recordSample(snapshot) }
                     }
@@ -111,10 +118,14 @@ class CoolerViewModel @Inject constructor(
             batteryThermalMonitor.observeRolling24hSamples()
                 .catch { /* Ignore */ }
                 .collect { samples ->
-                    if (samples.isNotEmpty()) {
+                    val validSamples = samples
+                        .map { it.temperatureC }
+                        .filter { com.plong.engine.thermal.ThermalLevelMapper.isValidTemperature(it) }
+                        .takeLast(24)
+                    if (validSamples.isNotEmpty()) {
                         _uiState.update { state ->
                             state.copy(
-                                trendTemperatures = samples.takeLast(24).map { it.temperatureC },
+                                trendTemperatures = validSamples,
                             )
                         }
                     }
@@ -197,6 +208,41 @@ class CoolerViewModel @Inject constructor(
             }
 
             val result = privilegeEngine.forceStopPackage(app.packageName)
+            val resolvedStatus = com.plong.core.database.model.ForceStopHistoryStatusMapper.resolveStatus(
+                executedAutomatically = result.executedAutomatically,
+                hasFallbackAppInfoIntent = result.fallbackAppInfoIntent != null,
+                blockedByProtection = result.blockedByProtection,
+            )
+
+            val now = System.currentTimeMillis()
+            val historyNote = when (resolvedStatus) {
+                CleanupStatus.STOP_CONFIRMED ->
+                    "${app.appName} dihentikan otomatis via Shizuku"
+                CleanupStatus.ACTION_OPENED ->
+                    "Membuka Info Aplikasi ${app.appName} (pengguna menekan Paksa Berhenti secara manual)"
+                CleanupStatus.STOP_FAILED ->
+                    result.blockedReason ?: "Gagal menghentikan ${app.appName}"
+                else ->
+                    "Status penghentian ${app.appName} tidak dapat dipastikan"
+            }
+
+            cleanupHistoryDao.insert(
+                CleanupHistoryEntity(
+                    category = CleanupCategory.THERMAL_STOP,
+                    engineUsed = if (result.engineMode == PrivilegeMode.SHIZUKU) {
+                        EngineType.SHIZUKU
+                    } else {
+                        EngineType.STANDARD
+                    },
+                    itemsAffected = if (resolvedStatus == CleanupStatus.STOP_CONFIRMED) 1 else 0,
+                    bytesFreed = 0L,
+                    status = resolvedStatus,
+                    note = historyNote,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+
             if (result.blockedByProtection) {
                 _uiState.update {
                     it.copy(
@@ -208,37 +254,31 @@ class CoolerViewModel @Inject constructor(
                 return@launch
             }
 
-            val now = System.currentTimeMillis()
-            cleanupHistoryDao.insert(
-                CleanupHistoryEntity(
-                    category = CleanupCategory.THERMAL_STOP,
-                    engineUsed = if (result.engineMode == PrivilegeMode.SHIZUKU) {
-                        EngineType.SHIZUKU
-                    } else {
-                        EngineType.STANDARD
-                    },
-                    itemsAffected = 1,
-                    bytesFreed = 0L,
-                    status = CleanupStatus.SUCCESS,
-                    note = if (result.executedAutomatically) {
-                        "Force stop otomatis selesai"
-                    } else {
-                        "Mengarahkan ke Info Aplikasi (Mode Standar)"
-                    },
-                    createdAt = now,
-                    updatedAt = now,
-                ),
-            )
             _uiState.update {
                 it.copy(
                     pendingAppInfoIntent = result.fallbackAppInfoIntent,
-                    statusMessage = if (result.executedAutomatically) {
-                        "${app.appName} berhasil dihentikan otomatis."
-                    } else {
-                        "Membuka Info Aplikasi ${app.appName} — ketuk 'Paksa Berhenti' untuk mendinginkan."
+                    statusMessage = when (resolvedStatus) {
+                        CleanupStatus.STOP_CONFIRMED ->
+                            "${app.appName} berhasil dihentikan otomatis."
+                        CleanupStatus.ACTION_OPENED ->
+                            "Membuka Info Aplikasi ${app.appName} — ketuk 'Paksa Berhenti' untuk mendinginkan."
+                        CleanupStatus.STOP_FAILED ->
+                            "Gagal menghentikan ${app.appName}."
+                        else ->
+                            "Status penghentian ${app.appName} belum dapat dipastikan."
                     },
                 )
             }
+        }
+    }
+
+    fun onAppInfoLaunchFailed() {
+        _uiState.update {
+            it.copy(
+                pendingAppInfoIntent = null,
+                statusMessage = "Gagal membuka halaman Info Aplikasi di perangkat ini.",
+                errorShakeTrigger = it.errorShakeTrigger + 1,
+            )
         }
     }
 

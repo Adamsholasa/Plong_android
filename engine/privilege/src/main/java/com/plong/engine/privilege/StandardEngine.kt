@@ -68,11 +68,19 @@ class StandardEngine @Inject constructor(
             var skippedCount = 0
             var failedCount = 0
             var blockedBySafetyCount = 0
+            var unsupportedNonMediaCount = 0
             var reportedBytesDeleted = 0L
             val confirmationUris = mutableListOf<Uri>()
+            val failedTargetNames = mutableListOf<String>()
 
             for (target in targets) {
                 ensureActive()
+                val targetLabel = target.expectedName
+                    ?: target.displayPath
+                    ?: when (target) {
+                        is DeletionTarget.FileTarget -> File(target.absolutePath).name
+                        is DeletionTarget.UriTarget -> target.uri.lastPathSegment ?: target.uri.toString()
+                    }
 
                 when (deletionSafetyGuard.evaluate(target, preloadedWhitelist = latestWhitelist)) {
                     is GuardVerdict.Missing -> {
@@ -92,54 +100,134 @@ class StandardEngine @Inject constructor(
                 when (target) {
                     is DeletionTarget.FileTarget -> {
                         val file = File(target.absolutePath)
-                        if (!file.exists()) {
+                        val nioPath = file.toPath()
+                        if (!java.nio.file.Files.exists(nioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                             skippedCount++
                             continue
                         }
-                        val actualLength = if (file.isFile) file.length() else target.expectedBytes
-                        val deleted = runCatching {
-                            file.delete()
-                        }.getOrDefault(false)
-                        if (deleted) {
-                            deletedCount++
-                            reportedBytesDeleted += actualLength.coerceAtLeast(0L)
+                        if (java.nio.file.Files.isDirectory(nioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                            val report = deletionSafetyGuard.deleteDirectorySafely(
+                                target = target,
+                                latestWhitelist = latestWhitelist,
+                            )
+                            reportedBytesDeleted += report.bytesDeleted.coerceAtLeast(0L)
+                            skippedCount += report.skippedCount
+                            blockedBySafetyCount += report.blockedBySafetyCount
+                            if (report.rootDeleted) {
+                                deletedCount++
+                            } else {
+                                val addedFailures = report.failedCount.coerceAtLeast(
+                                    if (report.blockedBySafetyCount == 0 && report.skippedCount == 0) 1 else 0,
+                                )
+                                failedCount += addedFailures
+                                if (addedFailures > 0) {
+                                    failedTargetNames += targetLabel
+                                }
+                            }
                         } else {
-                            failedCount++
+                            val actualLength = if (
+                                java.nio.file.Files.isRegularFile(nioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            ) {
+                                file.length()
+                            } else {
+                                target.expectedBytes
+                            }
+                            val deleted = try {
+                                file.delete() &&
+                                    !java.nio.file.Files.exists(nioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            } catch (_: SecurityException) {
+                                false
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (deleted) {
+                                deletedCount++
+                                reportedBytesDeleted += actualLength.coerceAtLeast(0L)
+                            } else {
+                                failedCount++
+                                failedTargetNames += targetLabel
+                            }
                         }
                     }
 
                     is DeletionTarget.UriTarget -> {
-                        if (target.isSafDocument || DocumentsContract.isDocumentUri(context, target.uri)) {
+                        val isSaf = target.isSafDocument || DocumentsContract.isDocumentUri(context, target.uri)
+                        val uriKind = com.plong.engine.privilege.safety.MediaStoreUriClassifier.classify(
+                            uriString = target.uri.toString(),
+                            isSafDocument = isSaf,
+                            mimeType = target.mimeType,
+                            fileName = target.expectedName,
+                        )
+
+                        if (uriKind == com.plong.engine.privilege.safety.MediaStoreUriClassifier.UriKind.SAF_DOCUMENT) {
                             val doc = DocumentFile.fromSingleUri(context, target.uri)
                             if (doc == null || !doc.exists()) {
                                 skippedCount++
                                 continue
                             }
                             val size = doc.length().takeIf { it > 0L } ?: target.expectedBytes
-                            val deleted = runCatching {
+                            val deleted = try {
                                 DocumentsContract.deleteDocument(context.contentResolver, target.uri)
-                            }.getOrElse {
-                                runCatching { doc.delete() }.getOrDefault(false)
+                            } catch (_: Exception) {
+                                try {
+                                    doc.delete()
+                                } catch (_: Exception) {
+                                    false
+                                }
                             }
                             if (deleted) {
                                 deletedCount++
                                 reportedBytesDeleted += size.coerceAtLeast(0L)
                             } else {
                                 failedCount++
+                                failedTargetNames += targetLabel
+                            }
+                        } else if (com.plong.engine.privilege.safety.MediaStoreUriClassifier.supportsCreateDeleteRequest(uriKind)) {
+                            val canonicalUri = com.plong.engine.privilege.safety.MediaStoreUriClassifier
+                                .toCanonicalMediaDeleteUriString(target.uri.toString(), uriKind)
+                                ?.let(Uri::parse)
+                                ?: target.uri
+
+                            try {
+                                val rows = context.contentResolver.delete(canonicalUri, null, null)
+                                if (rows > 0) {
+                                    deletedCount++
+                                    reportedBytesDeleted += target.expectedBytes.coerceAtLeast(0L)
+                                } else {
+                                    failedCount++
+                                    failedTargetNames += targetLabel
+                                }
+                            } catch (_: SecurityException) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    confirmationUris += canonicalUri
+                                } else {
+                                    failedCount++
+                                    failedTargetNames += targetLabel
+                                }
+                            } catch (_: Exception) {
+                                failedCount++
+                                failedTargetNames += targetLabel
                             }
                         } else {
+                            // Non-media MediaStore Files URI (e.g. .apk, .tmp, .log, .pdf):
+                            // NEVER send to MediaStore.createDeleteRequest() as Android rejects non-media URIs.
                             try {
                                 val rows = context.contentResolver.delete(target.uri, null, null)
                                 if (rows > 0) {
                                     deletedCount++
                                     reportedBytesDeleted += target.expectedBytes.coerceAtLeast(0L)
                                 } else {
-                                    skippedCount++
+                                    failedCount++
+                                    unsupportedNonMediaCount++
+                                    failedTargetNames += targetLabel
                                 }
                             } catch (_: SecurityException) {
-                                confirmationUris += target.uri
+                                failedCount++
+                                unsupportedNonMediaCount++
+                                failedTargetNames += targetLabel
                             } catch (_: Exception) {
                                 failedCount++
+                                failedTargetNames += targetLabel
                             }
                         }
                     }
@@ -151,8 +239,10 @@ class StandardEngine @Inject constructor(
                 skippedCount = skippedCount,
                 failedCount = failedCount,
                 reportedBytesDeleted = reportedBytesDeleted,
-                requiresUserConfirmationUris = confirmationUris,
+                requiresUserConfirmationUris = confirmationUris.distinct(),
                 blockedBySafetyCount = blockedBySafetyCount,
+                failedTargetNames = failedTargetNames.distinct(),
+                unsupportedNonMediaCount = unsupportedNonMediaCount,
             )
         }
 
@@ -229,9 +319,11 @@ class StandardEngine @Inject constructor(
 
     private fun deleteChildrenRecursively(directory: File): Long {
         if (!directory.exists() || !directory.isDirectory) return 0L
+        if (java.nio.file.Files.isSymbolicLink(directory.toPath())) return 0L
         var freed = 0L
         val children = directory.listFiles() ?: return 0L
         for (child in children) {
+            if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
             if (child.isDirectory) {
                 freed += deleteChildrenRecursively(child)
                 runCatching { child.delete() }

@@ -20,6 +20,7 @@ data class QuickCleanItem(
     val lastModifiedEpochMs: Long,
     val category: QuickCleanCategory,
     val isSafDocument: Boolean = false,
+    val mimeType: String? = null,
 )
 
 data class QuickCleanScanResult(
@@ -93,4 +94,6 @@ data class CleanupExecutionResult(
     val requiresUserConfirmationUris: List<Uri> = emptyList(),
     val status: CleanupStatus,
     val manualAppInfoHint: Boolean = false,
+    val failedTargetNames: List<String> = emptyList(),
+    val unsupportedNonMediaCount: Int = 0,
 )

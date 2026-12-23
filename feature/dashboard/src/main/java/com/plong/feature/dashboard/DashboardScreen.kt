@@ -1,6 +1,5 @@
 package com.plong.feature.dashboard
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -53,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
@@ -96,26 +96,26 @@ fun DashboardScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    val mediaPermissions = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO,
-            )
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshMediaPermissionState()
+            }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val mediaPermissions = remember {
+        com.plong.core.common.permission.MediaPermissionPolicy
+            .requiredMediaPermissionsForApi(Build.VERSION.SDK_INT)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        if (grants.values.any { it }) {
-            viewModel.startQuickScan()
-        } else {
-            viewModel.onMediaPermissionDenied()
-        }
+        viewModel.onMediaPermissionResult(grants)
     }
 
     val deleteConfirmLauncher = rememberLauncherForActivityResult(
@@ -124,16 +124,46 @@ fun DashboardScreen(
         viewModel.onSystemDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
     }
 
-    LaunchedEffect(state.pendingConfirmationUris) {
-        if (state.pendingConfirmationUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val pendingIntent = MediaStore.createDeleteRequest(
-                    context.contentResolver,
-                    state.pendingConfirmationUris,
+    var lastLaunchedRequestId by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+
+    LaunchedEffect(state.pendingConfirmationRequestId, state.pendingConfirmationUris) {
+        if (
+            state.pendingConfirmationUris.isNotEmpty() &&
+            state.pendingConfirmationRequestId != lastLaunchedRequestId
+        ) {
+            lastLaunchedRequestId = state.pendingConfirmationRequestId
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                viewModel.onSystemDeleteLaunchFailed(
+                    "Dialog konfirmasi hapus MediaStore membutuhkan Android 11 ke atas.",
                 )
-                deleteConfirmLauncher.launch(
-                    IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
-                )
+            } else {
+                try {
+                    val pendingIntent = MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        state.pendingConfirmationUris,
+                    )
+                    deleteConfirmLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Dialog konfirmasi hapus sistem tidak tersedia di perangkat ini.",
+                    )
+                } catch (_: SecurityException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Izin sistem ditolak saat meminta konfirmasi hapus media.",
+                    )
+                } catch (_: IllegalArgumentException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Sebagian file non-media tidak didukung dialog hapus MediaStore.",
+                    )
+                } catch (_: Exception) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Gagal membuka dialog konfirmasi hapus dari sistem Android.",
+                    )
+                }
             }
         }
     }
@@ -442,6 +472,7 @@ private fun ThermalMiniCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val statusColor = when (level) {
+        ThermalLevel.UNAVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
         ThermalLevel.NORMAL -> PlongTheme.colors.thermalNormal
         ThermalLevel.WARM -> PlongTheme.colors.thermalWarm
         ThermalLevel.HOT -> PlongTheme.colors.thermalHot
@@ -463,12 +494,12 @@ private fun ThermalMiniCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeviceThermostat,
-                    contentDescription = "Suhu HP",
+                    contentDescription = "Suhu Baterai",
                     tint = statusColor,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "Suhu HP",
+                    text = "Suhu Baterai",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -614,6 +645,14 @@ private fun QuickCleanCtaCard(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
+                        if (state.failedItemNames.isNotEmpty()) {
+                            Text(
+                                text = "File gagal dihapus (${state.failedItemNames.size}): ${state.failedItemNames.take(3).joinToString(", ")}" +
+                                    if (state.failedItemNames.size > 3) " +${state.failedItemNames.size - 3} lainnya" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlongPrimaryPillButton(
                                 text = "Coba Lagi",
@@ -670,6 +709,19 @@ private fun QuickCleanCtaCard(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
+                            Text(
+                                text = state.mediaPermission.scopeSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (state.mediaPermission.isPartialAccess) {
+                                OutlinedButton(
+                                    onClick = onOpenAppSettings,
+                                    shape = LiquidGlassPillShape,
+                                ) {
+                                    Text("Pengaturan Izin Penuh")
+                                }
+                            }
                             SafetyReassuranceBadge(text = "Tenang, foto & chat aman kok")
                         }
 
@@ -681,18 +733,51 @@ private fun QuickCleanCtaCard(
                             )
                         }
 
-                        QuickCleanPhase.COMPLETED -> {
-                            val freedLabel = ByteSizeFormatter.format(state.lastFreedBytes)
+                        QuickCleanPhase.AWAITING_CONFIRMATION -> {
                             Text(
-                                text = "Plong! $freedLabel berhasil diusir ✨",
+                                text = "Menunggu konfirmasi sistem Android...",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${state.lastDeletedCount} item aman dibersihkan berdasarkan pengukuran riil sistem.",
+                                text = state.resultDetailMessage
+                                    ?: "Konfirmasi hapus sedang ditampilkan oleh sistem Android.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+
+                        QuickCleanPhase.COMPLETED -> {
+                            val freedLabel = ByteSizeFormatter.format(state.lastFreedBytes)
+                            val isPartial = state.deleteOperationState ==
+                                com.plong.core.common.safety.DeleteOperationState.PARTIAL
+                            Text(
+                                text = if (isPartial) {
+                                    "Selesai sebagian ($freedLabel dibersihkan)"
+                                } else {
+                                    "Plong! $freedLabel berhasil diusir ✨"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isPartial) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                            Text(
+                                text = state.resultDetailMessage
+                                    ?: "${state.lastDeletedCount} item aman dibersihkan berdasarkan pengukuran riil sistem.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (state.failedItemNames.isNotEmpty()) {
+                                Text(
+                                    text = "Gagal dihapus (${state.failedItemNames.size}): ${state.failedItemNames.take(3).joinToString(", ")}" +
+                                        if (state.failedItemNames.size > 3) " +${state.failedItemNames.size - 3} lainnya" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             if (state.manualAppInfoHint) {
                                 OutlinedButton(
                                     onClick = onOpenStorageSettings,
@@ -707,7 +792,9 @@ private fun QuickCleanCtaCard(
                     }
 
                     val morphState = when (state.scanPhase) {
-                        QuickCleanPhase.SCANNING, QuickCleanPhase.CLEANING -> MorphCtaVisualState.BUSY
+                        QuickCleanPhase.SCANNING,
+                        QuickCleanPhase.CLEANING,
+                        QuickCleanPhase.AWAITING_CONFIRMATION -> MorphCtaVisualState.BUSY
                         QuickCleanPhase.READY_TO_CLEAN -> MorphCtaVisualState.CONFIRM
                         QuickCleanPhase.COMPLETED -> MorphCtaVisualState.COMPLETED
                         else -> MorphCtaVisualState.IDLE
@@ -716,14 +803,23 @@ private fun QuickCleanCtaCard(
                     val ctaText = when (state.scanPhase) {
                         QuickCleanPhase.IDLE -> "Gas Sikat!"
                         QuickCleanPhase.SCANNING, QuickCleanPhase.CLEANING -> "Lagi nyapu..."
+                        QuickCleanPhase.AWAITING_CONFIRMATION -> "Menunggu konfirmasi..."
                         QuickCleanPhase.READY_TO_CLEAN ->
                             "Sikat ${ByteSizeFormatter.format(state.selectedBytes)}"
-                        QuickCleanPhase.COMPLETED -> "Mantap, Kelar!"
+                        QuickCleanPhase.COMPLETED -> if (
+                            state.deleteOperationState == com.plong.core.common.safety.DeleteOperationState.PARTIAL
+                        ) {
+                            "Scan Ulang"
+                        } else {
+                            "Mantap, Kelar!"
+                        }
                         else -> "Gas Sikat!"
                     }
 
                     val ctaEnabled = when (state.scanPhase) {
-                        QuickCleanPhase.SCANNING, QuickCleanPhase.CLEANING -> false
+                        QuickCleanPhase.SCANNING,
+                        QuickCleanPhase.CLEANING,
+                        QuickCleanPhase.AWAITING_CONFIRMATION -> false
                         QuickCleanPhase.READY_TO_CLEAN -> state.selectedIds.isNotEmpty()
                         else -> true
                     }

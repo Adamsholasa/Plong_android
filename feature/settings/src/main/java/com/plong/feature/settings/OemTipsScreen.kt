@@ -90,6 +90,44 @@ fun OemTipsScreen(
                 }
             }
 
+            item(key = "restricted_settings_sideload_guide") {
+                LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Panduan Restricted Settings (Android 13–15)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Khusus APK yang di-install manual (sideload) di luar Play Store — jika sakelar Akses Penggunaan berwarna abu-abu:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        com.plong.core.common.permission.MediaPermissionPolicy.RESTRICTED_SETTINGS_GUIDE_STEPS
+                            .forEachIndexed { index, step ->
+                                Text(
+                                    text = "${index + 1}. $step",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(viewModel.createAppInfoIntent()) }
+                            },
+                            shape = LiquidGlassPillShape,
+                        ) {
+                            Text("Buka Info Aplikasi Plong")
+                        }
+                    }
+                }
+            }
+
             items(
                 items = state.guides,
                 key = { it.oemType.name },

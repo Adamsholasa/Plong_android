@@ -135,6 +135,7 @@ class QuickCleanScanner @Inject constructor(
                         expectedName = item.name,
                         expectedLastModifiedMs = item.lastModifiedEpochMs,
                         displayPath = item.displayPath,
+                        mimeType = item.mimeType,
                     )
 
                     !item.filePath.isNullOrBlank() -> {
@@ -224,6 +225,8 @@ class QuickCleanScanner @Inject constructor(
                 requiresUserConfirmationUris = deletionResult.requiresUserConfirmationUris,
                 status = status,
                 manualAppInfoHint = manualHint,
+                failedTargetNames = deletionResult.failedTargetNames,
+                unsupportedNonMediaCount = deletionResult.unsupportedNonMediaCount,
             )
         }
 
@@ -275,6 +278,7 @@ class QuickCleanScanner @Inject constructor(
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.MIME_TYPE,
             relativeOrDataColumn,
         )
 
@@ -297,6 +301,7 @@ class QuickCleanScanner @Inject constructor(
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val modifiedCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                 val pathCol = cursor.getColumnIndex(relativeOrDataColumn)
 
                 while (cursor.moveToNext()) {
@@ -306,6 +311,7 @@ class QuickCleanScanner @Inject constructor(
                     val size = cursor.getLong(sizeCol)
                     if (size <= 0L) continue
                     val modifiedSec = cursor.getLong(modifiedCol)
+                    val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
                     val path = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                     val contentUri = ContentUris.withAppendedId(collectionUri, id)
                     val fullDisplayPath = if (path.endsWith(name)) path else "$path$name"
@@ -333,6 +339,7 @@ class QuickCleanScanner @Inject constructor(
                         sizeBytes = size,
                         lastModifiedEpochMs = modifiedSec * 1000L,
                         category = category,
+                        mimeType = mime,
                     )
                 }
             }

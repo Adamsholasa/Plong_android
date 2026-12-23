@@ -39,6 +39,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,22 +72,74 @@ fun DeepCleanScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshMediaPermissionsOnResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val mediaPermissions = androidx.compose.runtime.remember {
+        com.plong.core.common.permission.MediaPermissionPolicy
+            .requiredMediaPermissionsForApi(Build.VERSION.SDK_INT)
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        viewModel.onMediaPermissionResult(grants)
+    }
+
     val deleteConfirmLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         viewModel.onSystemDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
     }
 
-    LaunchedEffect(state.pendingConfirmationUris) {
-        if (state.pendingConfirmationUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val pendingIntent = MediaStore.createDeleteRequest(
-                    context.contentResolver,
-                    state.pendingConfirmationUris,
+    var lastLaunchedRequestId by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+
+    LaunchedEffect(state.pendingConfirmationRequestId, state.pendingConfirmationUris) {
+        if (
+            state.pendingConfirmationUris.isNotEmpty() &&
+            state.pendingConfirmationRequestId != lastLaunchedRequestId
+        ) {
+            lastLaunchedRequestId = state.pendingConfirmationRequestId
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                viewModel.onSystemDeleteLaunchFailed(
+                    "Dialog konfirmasi hapus MediaStore membutuhkan Android 11 ke atas.",
                 )
-                deleteConfirmLauncher.launch(
-                    IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
-                )
+            } else {
+                try {
+                    val pendingIntent = MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        state.pendingConfirmationUris,
+                    )
+                    deleteConfirmLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Dialog konfirmasi hapus sistem tidak tersedia di perangkat ini.",
+                    )
+                } catch (_: SecurityException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Izin sistem ditolak saat meminta konfirmasi hapus media.",
+                    )
+                } catch (_: IllegalArgumentException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Sebagian file non-media tidak didukung dialog hapus MediaStore.",
+                    )
+                } catch (_: Exception) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Gagal membuka dialog konfirmasi hapus dari sistem Android.",
+                    )
+                }
             }
         }
     }
@@ -185,6 +238,69 @@ fun DeepCleanScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            // Honest scan scope & media permission banner (Phase 2E)
+            if (state.mediaPermission.isDenied || state.mediaPermission.isPartialAccess) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (state.mediaPermission.isDenied) {
+                                "Izin Media Diperlukan untuk File Besar"
+                            } else {
+                                "Akses Media Terbatas (Parsial)"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = state.mediaPermission.scopeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { mediaPermissionLauncher.launch(mediaPermissions) },
+                                shape = LiquidGlassPillShape,
+                            ) {
+                                Text(
+                                    if (state.mediaPermission.isDenied) "Berikan Izin" else "Pilih Ulang Media",
+                                )
+                            }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    try {
+                                        context.startActivity(
+                                            com.plong.core.common.permission.MediaPermissionPolicy
+                                                .createAppPermissionSettingsIntent(context.packageName),
+                                        )
+                                    } catch (_: Exception) {
+                                        // Settings activity unavailable
+                                    }
+                                },
+                                shape = LiquidGlassPillShape,
+                            ) {
+                                Text("Pengaturan Izin")
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = state.mediaPermission.scopeSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+
             // Threshold Chips for Large Files + Sorting Chips
             Row(
                 modifier = Modifier
@@ -227,6 +343,16 @@ fun DeepCleanScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+
+            if (state.failedItemNames.isNotEmpty()) {
+                Text(
+                    text = "Gagal dihapus (${state.failedItemNames.size}): ${state.failedItemNames.take(3).joinToString(", ")}" +
+                        if (state.failedItemNames.size > 3) " +${state.failedItemNames.size - 3} lainnya" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
 

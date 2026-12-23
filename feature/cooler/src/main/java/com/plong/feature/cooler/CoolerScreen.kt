@@ -67,6 +67,17 @@ fun CoolerScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshActiveApps()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val usageAccessLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
@@ -75,11 +86,16 @@ fun CoolerScreen(
 
     LaunchedEffect(state.pendingAppInfoIntent) {
         val intent = state.pendingAppInfoIntent ?: return@LaunchedEffect
-        runCatching { context.startActivity(intent) }
-        viewModel.consumePendingAppInfoIntent()
+        try {
+            context.startActivity(intent)
+            viewModel.consumePendingAppInfoIntent()
+        } catch (_: Exception) {
+            viewModel.onAppInfoLaunchFailed()
+        }
     }
 
     val statusColor = when (state.thermalLevel) {
+        ThermalLevel.UNAVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
         ThermalLevel.NORMAL -> PlongTheme.colors.thermalNormal
         ThermalLevel.WARM -> PlongTheme.colors.thermalWarm
         ThermalLevel.HOT -> PlongTheme.colors.thermalHot
@@ -125,6 +141,11 @@ fun CoolerScreen(
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Text(
+                            text = "Suhu Baterai Saat Ini",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -252,6 +273,13 @@ fun CoolerScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
+                                if (com.plong.core.common.permission.MediaPermissionPolicy.isRestrictedSettingsApplicable()) {
+                                    Text(
+                                        text = "Install APK di luar Play Store (Android 13–15)? Jika tombol Akses Penggunaan abu-abu (Restricted Settings), buka Info Aplikasi Plong → ketuk ⋮ di kanan atas → \"Izinkan pengaturan yang dibatasi\", lalu kembali ke sini.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 PlongPrimaryPillButton(
                                     text = "Buka Pengaturan Akses Penggunaan",
                                     onClick = {
@@ -259,6 +287,24 @@ fun CoolerScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                if (com.plong.core.common.permission.MediaPermissionPolicy.isRestrictedSettingsApplicable()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(
+                                                    com.plong.core.common.permission.MediaPermissionPolicy
+                                                        .createAppPermissionSettingsIntent(context.packageName),
+                                                )
+                                            } catch (_: Exception) {
+                                                // Settings activity unavailable
+                                            }
+                                        },
+                                        shape = LiquidGlassPillShape,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Buka Info Plong (Restricted Settings)")
+                                    }
+                                }
                             }
                         }
                     }

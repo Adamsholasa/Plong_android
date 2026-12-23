@@ -44,6 +44,8 @@ data class DeletionResult(
     val reportedBytesDeleted: Long,
     val requiresUserConfirmationUris: List<Uri> = emptyList(),
     val blockedBySafetyCount: Int = 0,
+    val failedTargetNames: List<String> = emptyList(),
+    val unsupportedNonMediaCount: Int = 0,
 )
 
 data class CacheTrimResult(

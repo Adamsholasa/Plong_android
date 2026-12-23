@@ -18,4 +18,26 @@ enum class CleanupStatus {
     PARTIAL,
     CANCELLED,
     FAILED,
+    ACTION_OPENED,
+    STOP_CONFIRMED,
+    STOP_FAILED,
+    STOP_UNKNOWN,
+}
+
+/**
+ * Pure mapper ensuring Force Stop operations in Standard mode (opening App Info)
+ * are NEVER recorded as [CleanupStatus.SUCCESS].
+ */
+object ForceStopHistoryStatusMapper {
+    fun resolveStatus(
+        executedAutomatically: Boolean,
+        hasFallbackAppInfoIntent: Boolean,
+        blockedByProtection: Boolean,
+        executionFailed: Boolean = false,
+    ): CleanupStatus = when {
+        blockedByProtection || executionFailed -> CleanupStatus.STOP_FAILED
+        executedAutomatically -> CleanupStatus.STOP_CONFIRMED
+        hasFallbackAppInfoIntent -> CleanupStatus.ACTION_OPENED
+        else -> CleanupStatus.STOP_UNKNOWN
+    }
 }

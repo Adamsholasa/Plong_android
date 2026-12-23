@@ -1,10 +1,16 @@
 package com.plong.feature.dashboard
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.permission.MediaAccessLevel
+import com.plong.core.common.permission.MediaPermissionPolicy
+import com.plong.core.common.permission.MediaPermissionSnapshot
+import com.plong.core.common.safety.DeleteOperationState
+import com.plong.core.common.safety.DeleteOperationStateResolver
 import com.plong.core.common.storage.StorageInfo
 import com.plong.core.common.storage.StorageStatsHelper
 import com.plong.engine.privilege.PrivilegeEngine
@@ -14,6 +20,7 @@ import com.plong.engine.scanner.quick.QuickCleanScanner
 import com.plong.engine.thermal.BatteryThermalMonitor
 import com.plong.engine.thermal.ThermalLevel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -31,6 +38,7 @@ enum class QuickCleanPhase {
     SCANNING,
     READY_TO_CLEAN,
     CLEANING,
+    AWAITING_CONFIRMATION,
     COMPLETED,
     EMPTY,
     ERROR,
@@ -43,15 +51,22 @@ data class DashboardUiState(
     val storageInfo: StorageInfo = StorageInfo.EMPTY,
     val temperatureC: Float? = null,
     val batteryPercent: Int = 0,
-    val thermalLevel: ThermalLevel = ThermalLevel.NORMAL,
+    val thermalLevel: ThermalLevel = ThermalLevel.UNAVAILABLE,
     val engineMode: PrivilegeMode = PrivilegeMode.STANDARD,
+    val mediaPermission: MediaPermissionSnapshot = MediaPermissionSnapshot.UNKNOWN_DENIED,
     val scanPhase: QuickCleanPhase = QuickCleanPhase.IDLE,
+    val deleteOperationState: DeleteOperationState = DeleteOperationState.IDLE,
     val foundItems: List<QuickCleanItem> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
     val lastFreedBytes: Long = 0L,
     val lastDeletedCount: Int = 0,
+    val lastSkippedCount: Int = 0,
+    val lastFailedCount: Int = 0,
+    val failedItemNames: List<String> = emptyList(),
+    val resultDetailMessage: String? = null,
     val manualAppInfoHint: Boolean = false,
     val pendingConfirmationUris: List<Uri> = emptyList(),
+    val pendingConfirmationRequestId: Long = 0L,
     val errorMessage: String? = null,
     val errorShakeTrigger: Int = 0,
 ) {
@@ -64,6 +79,7 @@ data class DashboardUiState(
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val storageStatsHelper: StorageStatsHelper,
     private val quickCleanScanner: QuickCleanScanner,
@@ -72,7 +88,10 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        DashboardUiState(engineMode = privilegeEngine.mode),
+        DashboardUiState(
+            engineMode = privilegeEngine.mode,
+            mediaPermission = MediaPermissionPolicy.inspectCurrent(context),
+        ),
     )
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
@@ -82,6 +101,33 @@ class DashboardViewModel @Inject constructor(
         refreshStorageSnapshot(initial = true)
         observeThermal()
         observeEngineMode()
+    }
+
+    fun refreshMediaPermissionState() {
+        val latest = MediaPermissionPolicy.inspectCurrent(context)
+        _uiState.update { state ->
+            val revokedDuringReady = latest.isDenied &&
+                (state.scanPhase == QuickCleanPhase.READY_TO_CLEAN || state.scanPhase == QuickCleanPhase.EMPTY)
+            state.copy(
+                mediaPermission = latest,
+                scanPhase = if (revokedDuringReady) QuickCleanPhase.IDLE else state.scanPhase,
+            )
+        }
+    }
+
+    fun onMediaPermissionResult(grants: Map<String, Boolean>) {
+        val snapshot = MediaPermissionPolicy.inspectCurrent(context)
+        _uiState.update { it.copy(mediaPermission = snapshot) }
+        when (snapshot.level) {
+            MediaAccessLevel.FULL, MediaAccessLevel.PARTIAL -> startQuickScan()
+            MediaAccessLevel.DENIED -> {
+                if (grants.values.any { it }) {
+                    startQuickScan()
+                } else {
+                    onMediaPermissionDenied()
+                }
+            }
+        }
     }
 
     private fun observeEngineMode() {
@@ -125,7 +171,10 @@ class DashboardViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     scanPhase = QuickCleanPhase.SCANNING,
+                    deleteOperationState = DeleteOperationState.IDLE,
                     errorMessage = null,
+                    resultDetailMessage = null,
+                    failedItemNames = emptyList(),
                     manualAppInfoHint = false,
                     pendingConfirmationUris = emptyList(),
                 )
@@ -171,7 +220,12 @@ class DashboardViewModel @Inject constructor(
     fun cancelScan() {
         activeScanJob?.cancel()
         activeScanJob = null
-        _uiState.update { it.copy(scanPhase = QuickCleanPhase.IDLE) }
+        _uiState.update {
+            it.copy(
+                scanPhase = QuickCleanPhase.IDLE,
+                deleteOperationState = DeleteOperationState.IDLE,
+            )
+        }
     }
 
     fun toggleItemSelection(itemId: String) {
@@ -190,29 +244,92 @@ class DashboardViewModel @Inject constructor(
         if (selectedItems.isEmpty()) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(scanPhase = QuickCleanPhase.CLEANING, errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    scanPhase = QuickCleanPhase.CLEANING,
+                    deleteOperationState = DeleteOperationState.PROCESSING,
+                    errorMessage = null,
+                    resultDetailMessage = null,
+                    failedItemNames = emptyList(),
+                    pendingConfirmationUris = emptyList(),
+                )
+            }
             try {
                 val result = quickCleanScanner.clean(selectedItems)
                 val updatedStorage = withContext(ioDispatcher) {
                     storageStatsHelper.getInternalStorageInfo()
                 }
-                val remaining = _uiState.value.foundItems.filterNot { it.id in _uiState.value.selectedIds }
+                val opState = DeleteOperationStateResolver.resolveAfterEngineExecution(
+                    deletedCount = result.deletedItemsCount,
+                    skippedCount = result.skippedItemsCount,
+                    failedCount = result.failedItemsCount,
+                    pendingConfirmationCount = result.requiresUserConfirmationUris.size,
+                )
+
+                val nextPhase = when (opState) {
+                    DeleteOperationState.AWAITING_CONFIRMATION -> QuickCleanPhase.AWAITING_CONFIRMATION
+                    DeleteOperationState.FAILED -> QuickCleanPhase.ERROR
+                    DeleteOperationState.SUCCESS, DeleteOperationState.PARTIAL -> QuickCleanPhase.COMPLETED
+                    DeleteOperationState.CANCELLED, DeleteOperationState.IDLE -> QuickCleanPhase.READY_TO_CLEAN
+                    DeleteOperationState.PROCESSING -> QuickCleanPhase.CLEANING
+                }
+
+                val detailMessage = buildResultDetail(
+                    opState = opState,
+                    deletedCount = result.deletedItemsCount,
+                    skippedCount = result.skippedItemsCount,
+                    failedCount = result.failedItemsCount,
+                    unsupportedNonMediaCount = result.unsupportedNonMediaCount,
+                    pendingCount = result.requiresUserConfirmationUris.size,
+                )
+
+                val remaining = if (opState == DeleteOperationState.AWAITING_CONFIRMATION || opState == DeleteOperationState.FAILED) {
+                    _uiState.value.foundItems
+                } else {
+                    _uiState.value.foundItems.filterNot { it.id in _uiState.value.selectedIds }
+                }
+
                 _uiState.update {
                     it.copy(
                         storageInfo = updatedStorage,
-                        scanPhase = QuickCleanPhase.COMPLETED,
+                        scanPhase = nextPhase,
+                        deleteOperationState = opState,
                         foundItems = remaining,
                         selectedIds = remaining.map { item -> item.id }.toSet(),
                         lastFreedBytes = result.finalBytesFreed,
                         lastDeletedCount = result.deletedItemsCount,
+                        lastSkippedCount = result.skippedItemsCount,
+                        lastFailedCount = result.failedItemsCount,
+                        failedItemNames = result.failedTargetNames,
+                        resultDetailMessage = detailMessage,
                         manualAppInfoHint = result.manualAppInfoHint,
                         pendingConfirmationUris = result.requiresUserConfirmationUris,
+                        pendingConfirmationRequestId = if (result.requiresUserConfirmationUris.isNotEmpty()) {
+                            it.pendingConfirmationRequestId + 1L
+                        } else {
+                            it.pendingConfirmationRequestId
+                        },
+                        errorMessage = if (opState == DeleteOperationState.FAILED) detailMessage else null,
+                        errorShakeTrigger = if (opState == DeleteOperationState.FAILED) {
+                            it.errorShakeTrigger + 1
+                        } else {
+                            it.errorShakeTrigger
+                        },
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        scanPhase = QuickCleanPhase.READY_TO_CLEAN,
+                        deleteOperationState = DeleteOperationState.CANCELLED,
+                    )
+                }
+                throw cancelled
             } catch (_: Exception) {
                 _uiState.update {
                     it.copy(
                         scanPhase = QuickCleanPhase.ERROR,
+                        deleteOperationState = DeleteOperationState.FAILED,
                         errorMessage = "Gagal membersihkan beberapa file. Coba cek izin penyimpanan dulu ya.",
                         errorShakeTrigger = it.errorShakeTrigger + 1,
                     )
@@ -231,15 +348,119 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    fun onSystemDeleteConfirmed(success: Boolean) {
-        _uiState.update { it.copy(pendingConfirmationUris = emptyList()) }
-        if (success) {
+    fun onSystemDeleteConfirmed(confirmed: Boolean) {
+        val current = _uiState.value
+        val pendingCount = current.pendingConfirmationUris.size
+        val opState = DeleteOperationStateResolver.resolveAfterConfirmationResult(
+            confirmedByUser = confirmed,
+            priorDeletedCount = current.lastDeletedCount,
+            priorFailedCount = current.lastFailedCount,
+            priorSkippedCount = current.lastSkippedCount,
+        )
+
+        if (confirmed) {
+            val totalDeleted = current.lastDeletedCount + pendingCount
+            _uiState.update {
+                it.copy(
+                    pendingConfirmationUris = emptyList(),
+                    deleteOperationState = opState,
+                    scanPhase = QuickCleanPhase.COMPLETED,
+                    lastDeletedCount = totalDeleted,
+                    resultDetailMessage = if (opState == DeleteOperationState.PARTIAL) {
+                        "$totalDeleted item berhasil dibersihkan setelah konfirmasi, sebagian file lain gagal atau dilewati."
+                    } else {
+                        "$totalDeleted item berhasil dibersihkan setelah konfirmasi sistem."
+                    },
+                    errorMessage = null,
+                )
+            }
             refreshStorageSnapshot(initial = false)
             startQuickScan()
+        } else {
+            _uiState.update {
+                it.copy(
+                    pendingConfirmationUris = emptyList(),
+                    deleteOperationState = opState,
+                    scanPhase = if (current.lastDeletedCount > 0) {
+                        QuickCleanPhase.COMPLETED
+                    } else {
+                        QuickCleanPhase.READY_TO_CLEAN
+                    },
+                    resultDetailMessage = if (current.lastDeletedCount > 0) {
+                        "Konfirmasi hapus sistem dibatalkan. ${current.lastDeletedCount} item sebelumnya sudah dibersihkan, sisanya dibiarkan aman."
+                    } else {
+                        "Penghapusan dibatalkan di dialog sistem. Tidak ada file yang dihapus."
+                    },
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    fun onSystemDeleteLaunchFailed(reason: String) {
+        val current = _uiState.value
+        val opState = DeleteOperationStateResolver.resolveAfterConfirmationLaunchError(
+            priorDeletedCount = current.lastDeletedCount,
+        )
+        _uiState.update {
+            it.copy(
+                pendingConfirmationUris = emptyList(),
+                deleteOperationState = opState,
+                scanPhase = if (opState == DeleteOperationState.PARTIAL) {
+                    QuickCleanPhase.COMPLETED
+                } else {
+                    QuickCleanPhase.ERROR
+                },
+                resultDetailMessage = reason,
+                errorMessage = reason,
+                errorShakeTrigger = it.errorShakeTrigger + 1,
+            )
         }
     }
 
     fun createStorageSettingsIntent() = privilegeEngine.createAppInfoIntent("com.plong.app")
+
+    private fun buildResultDetail(
+        opState: DeleteOperationState,
+        deletedCount: Int,
+        skippedCount: Int,
+        failedCount: Int,
+        unsupportedNonMediaCount: Int,
+        pendingCount: Int,
+    ): String {
+        return when (opState) {
+            DeleteOperationState.AWAITING_CONFIRMATION ->
+                "Menunggu konfirmasi hapus dari Android untuk $pendingCount file media..."
+
+            DeleteOperationState.SUCCESS ->
+                "$deletedCount item aman dibersihkan berdasarkan pengukuran riil sistem."
+
+            DeleteOperationState.PARTIAL -> buildString {
+                if (deletedCount > 0) {
+                    append("$deletedCount item berhasil dibersihkan. ")
+                }
+                if (unsupportedNonMediaCount > 0) {
+                    append("$unsupportedNonMediaCount file non-media tidak bisa dihapus lewat dialog MediaStore (butuh hapus manual/SAF). ")
+                } else if (failedCount > 0) {
+                    append("$failedCount item gagal dihapus. ")
+                }
+                if (skippedCount > 0) {
+                    append("$skippedCount item dilewati karena dilindungi/Whitelist.")
+                }
+            }.trim()
+
+            DeleteOperationState.FAILED -> if (unsupportedNonMediaCount > 0) {
+                "$unsupportedNonMediaCount file non-media (mis. APK/log/temp milik app lain) tidak didukung dialog hapus MediaStore Android 11+. Hapus lewat manajer file atau izin folder SAF."
+            } else {
+                "Belum ada file yang berhasil dihapus ($failedCount gagal). Cek izin penyimpanan terlebih dahulu."
+            }
+
+            DeleteOperationState.CANCELLED ->
+                "Penghapusan dibatalkan. Tidak ada file yang dihapus."
+
+            DeleteOperationState.IDLE, DeleteOperationState.PROCESSING -> ""
+        }
+    }
 
     private fun refreshStorageSnapshot(initial: Boolean) {
         viewModelScope.launch {

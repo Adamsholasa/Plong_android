@@ -52,16 +52,21 @@ class DeepCleanScanner @Inject constructor(
     private val protectedPackageRegistry: ProtectedPackageRegistry,
 ) {
 
-    suspend fun scanAll(largeFileThresholdMb: Int): List<DeepCleanItem> = withContext(ioDispatcher) {
+    suspend fun scanAll(
+        largeFileThresholdMb: Int,
+        includeSharedMediaScan: Boolean = true,
+    ): List<DeepCleanItem> = withContext(ioDispatcher) {
         val prefs = preferencesDataSource.preferencesFlow.first()
         val whitelistUris = prefs.whitelistUris
         val items = mutableListOf<DeepCleanItem>()
 
-        scanLargeFiles(
-            thresholdBytes = largeFileThresholdMb.toLong() * BYTES_PER_MB,
-            whitelistUris = whitelistUris,
-            out = items,
-        )
+        if (includeSharedMediaScan) {
+            scanLargeFiles(
+                thresholdBytes = largeFileThresholdMb.toLong() * BYTES_PER_MB,
+                whitelistUris = whitelistUris,
+                out = items,
+            )
+        }
         scanEmptyFolders(
             safTreeUris = listOfNotNull(prefs.waSafTreeUri, prefs.tgSafTreeUri),
             whitelistUris = whitelistUris,
@@ -207,6 +212,8 @@ class DeepCleanScanner @Inject constructor(
                 finalBytesFreed = finalFreed,
                 requiresUserConfirmationUris = deletionResult.requiresUserConfirmationUris,
                 status = status,
+                failedTargetNames = deletionResult.failedTargetNames,
+                unsupportedNonMediaCount = deletionResult.unsupportedNonMediaCount,
             )
         }
 

@@ -403,19 +403,33 @@ class DeletionSafetyGuard @Inject constructor(
         }
     }
 
+    fun deleteDirectorySafely(
+        target: DeletionTarget.FileTarget,
+        latestWhitelist: Set<String>,
+    ): SafeRecursiveDirectoryDeleter.RecursiveDeleteReport {
+        return SafeRecursiveDirectoryDeleter.deleteDirectorySafely(
+            target = target,
+            allowedRoots = buildAllowedRoots(),
+            latestWhitelist = latestWhitelist,
+            isAppPackageProtectedOrActive = { pkg ->
+                isAppDirectoryPackageProtectedOrActive(pkg)
+            },
+        )
+    }
+
+    private fun buildAllowedRoots(): List<File> = buildList {
+        context.cacheDir?.let(::add)
+        context.externalCacheDir?.let(::add)
+        runCatching { Environment.getExternalStorageDirectory() }.getOrNull()?.let(::add)
+    }
+
     private fun evaluateFileTarget(
         target: DeletionTarget.FileTarget,
         latestWhitelist: Set<String>,
     ): GuardVerdict {
-        val allowedRoots = buildList {
-            context.cacheDir?.let(::add)
-            context.externalCacheDir?.let(::add)
-            runCatching { Environment.getExternalStorageDirectory() }.getOrNull()?.let(::add)
-        }
-
         return FileTargetSafetyValidator.validateFileTarget(
             target = target,
-            allowedRoots = allowedRoots,
+            allowedRoots = buildAllowedRoots(),
             latestWhitelist = latestWhitelist,
             isAppPackageProtectedOrActive = { pkg ->
                 isAppDirectoryPackageProtectedOrActive(pkg)

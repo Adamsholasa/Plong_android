@@ -47,6 +47,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,16 +95,46 @@ fun SosmedScreen(
         viewModel.onSystemDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
     }
 
-    LaunchedEffect(state.pendingConfirmationUris) {
-        if (state.pendingConfirmationUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val pendingIntent = MediaStore.createDeleteRequest(
-                    context.contentResolver,
-                    state.pendingConfirmationUris,
+    var lastLaunchedRequestId by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+
+    LaunchedEffect(state.pendingConfirmationRequestId, state.pendingConfirmationUris) {
+        if (
+            state.pendingConfirmationUris.isNotEmpty() &&
+            state.pendingConfirmationRequestId != lastLaunchedRequestId
+        ) {
+            lastLaunchedRequestId = state.pendingConfirmationRequestId
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                viewModel.onSystemDeleteLaunchFailed(
+                    "Dialog konfirmasi hapus MediaStore membutuhkan Android 11 ke atas.",
                 )
-                deleteConfirmLauncher.launch(
-                    IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
-                )
+            } else {
+                try {
+                    val pendingIntent = MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        state.pendingConfirmationUris,
+                    )
+                    deleteConfirmLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Dialog konfirmasi hapus sistem tidak tersedia di perangkat ini.",
+                    )
+                } catch (_: SecurityException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Izin sistem ditolak saat meminta konfirmasi hapus media.",
+                    )
+                } catch (_: IllegalArgumentException) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Sebagian file non-media tidak didukung dialog hapus MediaStore.",
+                    )
+                } catch (_: Exception) {
+                    viewModel.onSystemDeleteLaunchFailed(
+                        "Gagal membuka dialog konfirmasi hapus dari sistem Android.",
+                    )
+                }
             }
         }
     }
@@ -305,6 +336,16 @@ fun SosmedScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+
+            if (state.failedItemNames.isNotEmpty()) {
+                Text(
+                    text = "Gagal dihapus (${state.failedItemNames.size}): ${state.failedItemNames.take(3).joinToString(", ")}" +
+                        if (state.failedItemNames.size > 3) " +${state.failedItemNames.size - 3} lainnya" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
 

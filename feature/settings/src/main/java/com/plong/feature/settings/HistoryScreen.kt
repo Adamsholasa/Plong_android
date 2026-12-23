@@ -180,6 +180,10 @@ private fun HistoryEntryCard(
         CleanupStatus.PARTIAL -> "Sebagian"
         CleanupStatus.CANCELLED -> "Dibatalkan"
         CleanupStatus.FAILED -> "Gagal"
+        CleanupStatus.ACTION_OPENED -> "Info Dibuka"
+        CleanupStatus.STOP_CONFIRMED -> "Dihentikan"
+        CleanupStatus.STOP_FAILED -> "Gagal Henti"
+        CleanupStatus.STOP_UNKNOWN -> "Status Tidak Pasti"
     }
 
     LiquidGlassSurface(modifier = modifier.fillMaxWidth()) {
@@ -201,7 +205,12 @@ private fun HistoryEntryCard(
                 )
                 Text(
                     text = if (entry.category == CleanupCategory.THERMAL_STOP) {
-                        "${entry.itemsAffected} app"
+                        when (entry.status) {
+                            CleanupStatus.ACTION_OPENED -> "Aksi Manual"
+                            CleanupStatus.STOP_FAILED -> "0 app"
+                            CleanupStatus.STOP_UNKNOWN -> "Tidak Pasti"
+                            else -> "${entry.itemsAffected} app"
+                        }
                     } else {
                         ByteSizeFormatter.format(entry.bytesFreed)
                     },
