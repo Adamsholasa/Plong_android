@@ -74,11 +74,13 @@ class WhitelistViewModel @Inject constructor(
     fun addFolderUri(uri: Uri?) {
         if (uri == null) return
         viewModelScope.launch {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+            withContext(ioDispatcher) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
             preferencesDataSource.addWhitelistUri(uri.toString())
         }

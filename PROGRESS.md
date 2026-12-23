@@ -1,74 +1,75 @@
 # PROGRESS.md — Plong
 
-> **Terakhir diperbarui:** 2026-12-23 | **Acuan:** `prd.md` & `AGENTS.md` **Cara pakai untuk AI:** Baca bagian **Status Sekarang** sebelum mulai. Perbarui file ini hanya setelah task/fase selesai dan lolos verifikasi.
+> **Terakhir diperbarui:** 24 Desember 2026 | **Acuan:** `prd.md` & `AGENTS.md`
+> **Catatan buat AI:** Baca dulu bagian **Status Sekarang** sebelum mulai kerja, dan selalu tulis laporan perkembangan di sini pakai Bahasa Indonesia sehari-hari yang santai serta gampang dipahami.
 
 ## Status Sekarang
 
-* **Fase Aktif:** `Phase 3 – Polish & Optimization (Selesai — Siap QA Perangkat Fisik v1.0)`
-* **Task Terakhir Selesai:** `3.1 High-Craft Motion Pass & 3.2 Fallback API < 31 + R8 Release (1.7 MB)`
-* **Task Berikutnya:** `QA manual perangkat fisik RAM 4 GB (Xiaomi/Infinix/Oppo) sebelum v1.0 release / Phase 4 (v2)`
-* **Status Build/Check:** `[x] lintDebug` | `[x] compileDebugKotlin` | `[x] testDebugUnitTest` | `[x] assembleDebug` | `[x] assembleRelease`
+* **Tahap Sekarang:** `Tahap 3 – Poles Tampilan & Optimasi (Sudah Beres & Lolos Audit Akhir v1.0!)`
+* **Kerjaan Terakhir yang Beres:** `Audit akhir izin aplikasi, cek keamanan chat WA/Telegram, bikin panduan uji HP (docs/QA_CHECKLIST.md), dan cek ukuran APK rilis (1,7 MB)`
+* **Langkah Selanjutnya:** `Uji langsung APK di HP beneran (Xiaomi, Infinix/Tecno, Oppo/Realme RAM 4 GB) pakai panduan di docs/QA_CHECKLIST.md sebelum lanjut ke fitur versi 2`
+* **Status Pengecekan:** `[x] lintDebug` | `[x] compileDebugKotlin` | `[x] testDebugUnitTest (29/29 lulus)` | `[x] assembleDebug` | `[x] assembleRelease (1,7 MB)`
 
-## Progress per Fase
+## Perkembangan per Tahap
 
-Status: `[ ]` Belum mulai · `[/]` Sedang dikerjakan · `[x]` Selesai & terverifikasi
+Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 
-### Phase 0 – Foundation
+### Phase 0 – Fondasi Awal
 
-* [x] `0.1` Setup project multi-modul Gradle (Kotlin DSL), Compose, Material 3, Hilt, Version Catalog, dan konfigurasi R8 (`AndroidManifest.xml` tanpa `INTERNET` & `MANAGE_EXTERNAL_STORAGE`)
-* [x] `0.2` `:core:designsystem` — Theme *Liquid Glass* pastel mint-putih (mode terang utama + Dark Mode ikut sistem), *1px specular highlight*, tipografi `tabular-nums`, dan motion tokens (`spring`, *reduced motion*, *fallback* API `< 31`)
-* [x] `0.3` `:core:database` (Room `plong_db`: `cleanup_history`, `thermal_samples`) & `:core:datastore` (`plong_prefs`)
-* [x] `0.4` `:core:common` — Byte formatter, `StatFs` helper, OEM detector (HyperOS/MIUI, XOS/HiOS, ColorOS), dan *reduced motion* helper
+* [x] `0.1` Siapkan proyek Android multi-modul (Kotlin, Compose, Material 3, Hilt, daftar pustaka, dan R8) tanpa izin internet maupun akses semua file
+* [x] `0.2` `:core:designsystem` — Tema kaca lembut warna mint-putih (otomatis ikut mode gelap HP), garis tepi kilau tipis `1px`, angka rapi sejajar (`tabular-nums`), dan aturan animasi pegas yang ramah HP lama
+* [x] `0.3` `:core:database` (simpan riwayat bersih-bersih & catatan suhu di HP) dan `:core:datastore` (simpan pengaturan, daftar pengecualian/whitelist, dan izin folder)
+* [x] `0.4` `:core:common` — Penghitung ukuran file (B sampai TB), pembaca ruang kosong asli HP, pendeteksi merek HP (Xiaomi/Infinix/Oppo), dan pembaca pengaturan kurangi animasi
 
-### Phase 1 – Core Workflow (`P0`)
+### Phase 1 – Fitur Utama (`P0`)
 
-* [x] `1.1` `:engine:privilege` — Interface `PrivilegeEngine` & `StandardEngine` (`MediaStore`, SAF, `ACTION_APPLICATION_DETAILS_SETTINGS`)
-* [x] `1.2` `:engine:scanner` — `QuickCleanScanner` (`.tmp`, `.log`, thumbnail, `.apk` bekas) (`FR-02`)
-* [x] `1.3` `:feature:dashboard` — Bento Grid, storage card (*rolling numbers*), *Dynamic Status Pill*, morph CTA **"Gas Sikat!"**, dan delta ruang riil (`FR-01`, `FR-03`, `FR-04`, `FR-05`, `FR-19`, `FR-20`)
-* [x] `1.4` `:engine:scanner` — `SocialMediaScanner` WA & Telegram + *hardcoded safety filter* (`msgstore*.db*`, `Databases`, `Backups`) (`FR-09`, `FR-10`, `FR-11`)
-* [x] `1.5` `:feature:sosmed` — Tab WA/TG, filter kategori, preview sheet (`FR-12`), pesan penenang, dan *Hold-to-Confirm* `1.2s`
-* [x] `1.6` `:engine:scanner` — `DeepCleanScanner` (file besar, folder kosong, residual dasar) (`FR-06`)
-* [x] `1.7` `:feature:deepclean` — Filter/sort (*layout animation*), *multi-select* (`FR-08`), *expandable search* (`FR-21`), dan *Hold-to-Confirm* `1.2s` (`FR-07`)
-* [x] `1.8` `:engine:thermal` — `BatteryThermalMonitor` & `UsageStatsTracker` (`FR-13`, `FR-14`)
-* [x] `1.9` `:feature:cooler` — Monitor suhu `tabular-nums`, status termal, daftar app boros, dan aksi *Force Stop* (`FR-15`)
+* [x] `1.1` `:engine:privilege` — Jalur kerja standar yang ramah Play Store (akses media, pemilih folder, dan pintasan Info Aplikasi)
+* [x] `1.2` `:engine:scanner` — Pemindai sampah aman harian (file sementara, catatan log, gambar mini cache, dan file APK bekas)
+* [x] `1.3` `:feature:dashboard` — Layar Beranda kotak-kotak kaca (Bento), lingkaran kapasitas penyimpanan dengan angka bergulir, pil status saat scan + tombol Batal, serta tombol utama **"Gas Sikat!"**
+* [x] `1.4` `:engine:scanner` — Pemindai media WhatsApp & Telegram dengan kunci keamanan permanen di mesin pemindai supaya database chat (`msgstore`, folder `Databases`, `Backups`) tidak pernah tersentuh
+* [x] `1.5` `:feature:sosmed` — Tab WhatsApp & Telegram, filter jenis file, pratinjau cepat, kalimat penenang, dan tombol tahan `1,2 detik` untuk hapus permanen
+* [x] `1.6` `:engine:scanner` — Pemindai mendalam untuk file berukuran besar, folder kosong, dan sisa folder aplikasi lama
+* [x] `1.7` `:feature:deepclean` — Filter kategori terpisah, pencarian, pilihan batas ukuran file (`>50MB` s/d `>500MB`), urutkan daftar, dan tombol tahan `1,2 detik`
+* [x] `1.8` `:engine:thermal` — Pembaca suhu baterai asli dan pelacak aplikasi yang paling aktif belakangan ini
+* [x] `1.9` `:feature:cooler` — Layar Pendingin HP lengkap dengan angka suhu stabil, grafik tren singkat, daftar aplikasi boros, dan tombol hentikan aplikasi
 
-### Phase 2 – Secondary Features (`P1`)
+### Phase 2 – Fitur Tambahan (`P1`)
 
-* [x] `2.1` `:engine:privilege` — `ShizukuEngine` (`pm trim-caches`, `am force-stop`) + fallback aman jika Shizuku mati (`FR-05`, `FR-16`)
-* [x] `2.2` `:feature:settings` — Toggle Shizuku (*squash-and-stretch*), Whitelist (`DataStore`), Riwayat (`Room`), dan panduan otomatis OEM (`FR-16`, `FR-17`, `FR-18`)
+* [x] `2.1` `:engine:privilege` — Dukungan opsional **Shizuku** buat bersih-bersih cache & hentikan aplikasi otomatis, tetap otomatis balik ke Mode Standar tanpa error kalau Shizuku belum dipasang atau mati
+* [x] `2.2` `:feature:settings` — Halaman Pengaturan lengkap: sakelar Mode Shizuku, kelola Whitelist (geser untuk hapus + tombol batal/Undo), Riwayat Pembersihan dari database lokal, dan Tips khusus sesuai merek HP
 
-### Phase 3 – Polish & Optimization (`P2`)
+### Phase 3 – Poles Tampilan, Optimasi & Audit Akhir (`P2`)
 
-* [x] `3.1` High-Craft Motion Pass: *morph button* **"Gas Sikat!"** → **"Lagi nyapu..."** → *checkmark draw* + partikel `360ms` → **"Mantap, Kelar!"**, *rolling numbers* per digit (`tabular-nums`), *tactile press* (`scale 0.96f`), *hold-to-confirm* `1.2s` (*drain back*), *error micro-shake* (`±6dp`, `300ms`), *skeleton shimmer handoff*, *empty-state transition* (`220ms`), *sliding pill Glass Bar*, *snackbar Undo*, dan *pull-to-refresh* (`FR-22`)
-* [x] `3.2` *Fallback* *Liquid Glass* API `< 31` & low-RAM, kepatuhan *reduced motion* (`ANIMATOR_DURATION_SCALE == 0f`), optimasi R8 + resource filtering (`app-release-unsigned.apk` = **1.7 MB**, jauh di bawah target `≤ 15 MB`), serta `lintDebug` & `lintVitalRelease` 0 error
+* [x] `3.1` Poles animasi halus: tombol **"Gas Sikat!"** berubah jadi **"Lagi nyapu..."** lalu centang tergambar + percikan singkat `360ms` → **"Mantap, Kelar!"**, angka bergulir per digit, tombol membal saat ditekan, tahan `1,2 detik` yang surut balik kalau dilepas, kartu bergetar singkat saat izin ditolak, tampilan muat bergelombang (skeleton), bilah navigasi kaca meluncur mulus, Undo di Whitelist, dan tarik layar untuk muat ulang
+* [x] `3.2` Mode tampilan kaca ringan untuk Android 8–11 & HP RAM kecil, patuh penuh saat animasi HP dimatikan, pengecekan kode tanpa error, ukuran APK rilis R8 cuma **1,7 MB** (jauh di bawah batas `15 MB`), audit keamanan izin & pemrosesan latar tuntas, serta panduan uji manual di `docs/QA_CHECKLIST.md`
 
-### Phase 4 – Future (`v2 / TBD` — jangan dikerjakan dulu)
+### Phase 4 – Rencana Versi 2 (Nanti Dulu, Jangan Dikerjakan Sekarang)
 
-* [ ] Toggle tema manual Terang / Gelap / Sistem dengan transisi *liquid ink wipe*
-* [ ] Detektor Foto Kembar & Buram offline (`dHash`/`pHash` & Laplacian variance)
-* [ ] App Freeze / Hibernasi aplikasi (`pm disable-user`)
-* [ ] Storage Visualizer (*Treemap* interaktif)
-* [ ] *Wireless Debugging / on-device ADB* mandiri & opsi **Root** (`libsu`)
-* [ ] Jadwal pemindaian otomatis & notifikasi pintar (`WorkManager`)
-* [ ] Pertimbangan monetisasi (donasi / Pro sekali bayar — tetap tanpa iklan)
+* [ ] Pilihan ganti tema manual Terang / Gelap / Ikut Sistem
+* [ ] Pencari foto kembar & buram secara offline
+* [ ] Pembeku aplikasi otomatis
+* [ ] Peta visual penyimpanan (Treemap)
+* [ ] Jalur Wireless ADB mandiri & opsi Root
+* [ ] Jadwal pembersihan otomatis & pengingat pintar
+* [ ] Rencana dukungan donasi / versi Pro sekali bayar (tetap bebas iklan)
 
-## Keputusan & Deviasi dari `PRD.md`
+## Keputusan & Catatan Penting
 
-Catat setiap perubahan yang sudah disetujui agar sesi AI baru tidak mengembalikannya ke versi lama.
+* `23 Des 2026` — Pegangan utama dari `prd.md`: Mode Standar + opsi Shizuku, 100% tanpa internet & tanpa iklan, tampilan kaca mint-putih terang yang otomatis ikut mode gelap sistem.
+* `23 Des 2026` — Layanan Shizuku dipasang di modul `:engine:privilege` agar rapi dan otomatis kembali ke Mode Standar kalau Shizuku tidak aktif.
+* `23 Des 2026` — Sumber daya bahasa APK rilis diringkas ke bahasa Indonesia & Inggris saja supaya ukuran APK rilis cuma **1,7 MB**.
+* `24 Des 2026` — Aturan baru ditambahkan ke `AGENTS.md`: semua pesan commit git dan laporan di `PROGRESS.md` wajib memakai Bahasa Indonesia sehari-hari yang santai dan mudah dipahami.
 
-* `2026-12-23` — Inisialisasi `prd.md` v1.0: Mode Standar + toggle Shizuku opsional, 100% offline tanpa izin `INTERNET`, desain *Liquid Glass* pastel mint-putih (mode terang utama + Dark Mode ikut sistem di v1; toggle tema manual di v2).
-* `2026-12-23` — Implementasi `ShizukuEngine` memakai `Shizuku.bindUserService` + AIDL (`IPlongShizukuService`) dengan `rikka.shizuku.ShizukuProvider` dideklarasikan di `:engine:privilege/src/main/AndroidManifest.xml` (modul pemilik dependency `dev.rikka.shizuku:provider`) sehingga lolos `lintDebug` dan otomatis fallback ke `StandardEngine`.
-* `2026-12-23` — Menambahkan `resourceConfigurations += listOf("in", "id", "en")` pada `:app` agar APK rilis R8 ringkas (**1.7 MB**) tanpa menghilangkan bahasa Indonesia & Inggris.
+## Kendala / Yang Masih Perlu Dicek di HP Asli
 
-## Blocker / Isu Aktif
+* Karena pengerjaan dilakukan di komputer server, pengujian langsung di HP beneran RAM 4 GB (Xiaomi HyperOS/MIUI, Infinix XOS/HiOS, Oppo ColorOS) belum bisa dijalankan otomatis di sini. Semua langkah pengecekan manualnya sudah disiapkan lengkap di `docs/QA_CHECKLIST.md`.
 
-* Pengujian fisik langsung di perangkat OEM RAM 4 GB (Xiaomi HyperOS/MIUI, Infinix XOS/HiOS, Oppo ColorOS) dan profiling JankStats / Android Studio Profiler belum dapat dijalankan dari lingkungan cloud VM; perlu QA manual pada perangkat fisik menggunakan APK rilis/debug.
+## Catatan Sesi Terbaru
 
-## Log Sesi Singkat *(simpan 5–10 entri terbaru)*
-
-| Tanggal | Fase / Task | File Utama Diubah | Hasil Check | Catatan Berikutnya |
+| Tanggal | Tahap | Yang Dikerjakan | Hasil Cek | Langkah Berikutnya |
 | :--- | :--- | :--- | :--- | :--- |
-| `2026-12-23` | `Phase 0 (0.1–0.4)` | Gradle multi-modul, `:core:designsystem`, `:core:database`, `:core:datastore`, `:core:common`, `:app` | `assembleDebug` & `testDebugUnitTest` lulus | Lanjut Phase 1 |
-| `2026-12-23` | `Phase 1 (1.1–1.9)` | `:engine:privilege`, `:engine:scanner`, `:engine:thermal`, `:feature:dashboard/sosmed/deepclean/cooler`, `:app` | `assembleDebug` & 23/23 unit test lulus | Lanjut Phase 2 |
-| `2026-12-23` | `Phase 2 (2.1–2.2)` | `ShizukuEngine`, `DelegatingPrivilegeEngine`, `:feature:settings`, `PlongAppRoot` | `assembleDebug` & 27/27 unit test lulus | Lanjut Phase 3 |
-| `2026-12-23` | `Phase 3 (3.1–3.2)` | `PlongComponents.kt`, `PlongMotionTokensTest.kt`, `DashboardScreen.kt`, `CoolerScreen.kt`, `SosmedScreen.kt`, `DeepCleanScreen.kt`, `PlongAppRoot.kt`, `app/build.gradle.kts`, `app/proguard-rules.pro`, `AndroidManifest.xml`, `PROGRESS.md` | `lintDebug`, `compileDebugKotlin`, 29/29 `testDebugUnitTest`, `assembleDebug`, `assembleRelease` (R8 **1.7 MB**) lulus semua | Siap QA fisik OEM RAM 4 GB / signing release |
+| `23 Des 2026` | `Phase 0` | Bikin fondasi proyek multi-modul, tema kaca, database, penyimpanan pengaturan, dan utilitas dasar | Build debug & tes unit lulus | Lanjut Phase 1 |
+| `23 Des 2026` | `Phase 1` | Bikin mesin standar, pemindai sampah/WA-Telegram/file besar, pantau suhu, dan 4 layar utama | Build debug & 23/23 tes lulus | Lanjut Phase 2 |
+| `23 Des 2026` | `Phase 2` | Tambah mode opsional Shizuku dan layar Pengaturan (Whitelist, Riwayat, Tips HP) | Build debug & 27/27 tes lulus | Lanjut Phase 3 |
+| `23 Des 2026` | `Phase 3` | Poles animasi tombol/angka/navigasi, cek lint 0 error, dan perkecil APK rilis pakai R8 | Semua 5 cek Gradle lulus, APK rilis **1,7 MB** | Lanjut audit akhir & panduan QA |
+| `24 Des 2026` | `Audit Akhir & QA` | Tambah aturan bahasa santai di `AGENTS.md`, rapikan izin folder SAF ke jalur latar, audit izin manifest & keamanan chat WA/Telegram, dan bikin `docs/QA_CHECKLIST.md` | 29/29 tes lulus, build debug & rilis lulus (APK rilis **1,7 MB**), nol izin internet/semua file | Uji manual di HP fisik pakai `docs/QA_CHECKLIST.md` |

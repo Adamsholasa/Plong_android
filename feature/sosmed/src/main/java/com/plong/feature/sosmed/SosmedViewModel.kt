@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.plong.core.common.coroutines.IoDispatcher
 import com.plong.core.datastore.PlongPreferencesDataSource
 import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.scanner.model.SocialMediaCategory
@@ -15,6 +16,7 @@ import com.plong.engine.scanner.social.SocialMediaScanner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @Immutable
@@ -70,6 +73,7 @@ data class SosmedUiState(
 @HiltViewModel
 class SosmedViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val preferencesDataSource: PlongPreferencesDataSource,
     private val socialMediaScanner: SocialMediaScanner,
     private val privilegeEngine: PrivilegeEngine,
@@ -159,9 +163,11 @@ class SosmedViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            runCatching {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                context.contentResolver.takePersistableUriPermission(uri, flags)
+            withContext(ioDispatcher) {
+                runCatching {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    context.contentResolver.takePersistableUriPermission(uri, flags)
+                }
             }
             when (_uiState.value.activePlatform) {
                 SocialPlatform.WHATSAPP -> preferencesDataSource.setWaSafTreeUri(uri.toString())

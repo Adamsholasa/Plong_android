@@ -57,6 +57,7 @@ Setiap kali menerima instruksi baru, ikuti urutan ini:
   * *Error state* & pesan jelas (+ *horizontal micro-shake* `±6dp`, `300ms` saat izin ditolak/gagal)
   * Pembatalan proses scan (*cancel* bersih tanpa leak/crash)
 * **Naming & Copywriting:** `PascalCase` untuk Composable/class/interface, `camelCase` untuk fungsi/variabel/properti, `lowercase` untuk nama modul/package. Copywriting UI memakai Bahasa Indonesia santai & jenaka secukupnya + selalu ada kalimat penenang di dekat tombol aksi (*"Tenang, foto & chat aman kok"*).
+* **Bahasa Commit Git & Laporan `PROGRESS.md`:** Setiap pesan `git commit` dan laporan perkembangan di `PROGRESS.md` **wajib** ditulis dalam Bahasa Indonesia sehari-hari yang santai, jelas, dan mudah dipahami (hindari istilah teknis bahasa Inggris yang kaku kalau bisa dijelaskan dengan bahasa biasa).
 
 ## 5. Aturan Sinkronisasi dengan `PRD.md`
 
