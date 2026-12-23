@@ -24,12 +24,18 @@ Setiap kali menerima instruksi baru, ikuti urutan ini:
 
 ## 3. Batasan & Larangan Keras (*Guardrails*)
 
-* **Dilarang *scope creep*:** Jangan menambah fitur di luar `In Scope (v1)` atau yang ada di `Out of Scope (v1)` pada `PRD.md` (seperti *dHash* foto kembar/buram, *App Freeze*, *Treemap*, jadwal/notifikasi otomatis, *Wireless ADB* mandiri, *Root*, toggle tema manual Terang/Gelap, login, atau iklan).
+* **Prinsip Permanen Plong (berlaku untuk v1, v2 / Phase 4, dan seterusnya — tidak boleh dilanggar):**
+  1. Plong bersifat **100% GRATIS selamanya** untuk semua pengguna.
+  2. **Tidak ada iklan** dalam bentuk apa pun (*no ads SDK*).
+  3. **Tidak ada sistem berbayar, prabayar, langganan, donasi, atau fitur Pro yang dikunci.**
+  4. **Tidak ada sistem login, akun, atau registrasi.**
+  5. Tetap **100% offline** tanpa izin `android.permission.INTERNET` dan tanpa pelacak/telemetry.
+* **Dilarang *scope creep*:** Jangan menambah fitur di luar scope fase aktif pada `PRD.md` (misalnya fitur v2 seperti *dHash* foto kembar/buram, *App Freeze*, *Treemap*, jadwal/notifikasi otomatis, *Wireless ADB* mandiri, *Root*, atau toggle tema manual Terang/Gelap sebelum pemilik proyek menyetujui masuk ke v2).
 * **Dilarang ubah fondasi tanpa izin:** Jangan mengubah *schema* Room/DataStore, daftar route/screen, matriks izin `AndroidManifest.xml`, atau menambah *dependency*/library baru tanpa konfirmasi eksplisit.
-* **Larangan izin berbahaya di v1:**
-  * **Dilarang** mendeklarasikan `android.permission.INTERNET` (aplikasi wajib 100% offline).
+* **Larangan izin berbahaya & SDK terlarang (permanen):**
+  * **Dilarang** mendeklarasikan `android.permission.INTERNET` (aplikasi wajib 100% offline selamanya).
   * **Dilarang** mendeklarasikan `MANAGE_EXTERNAL_STORAGE` (wajib pakai `MediaStore` + SAF).
-  * **Dilarang** menambahkan `AccessibilityService`, SDK iklan, atau SDK analitik/telemetry.
+  * **Dilarang** menambahkan `AccessibilityService`, SDK iklan, SDK pembayaran/billing, SDK login/auth, atau SDK analitik/telemetry.
 * **Keamanan data pengguna (Hardcoded Safety):** Filter pengecualian database chat WhatsApp/Telegram (`msgstore*.db*`, folder `Databases`, `Backups`) **wajib** dipasang di layer `:engine:scanner`, bukan hanya disembunyikan di UI.
 * **Dilarang membuat asumsi diam-diam:** Jika ada konflik perilaku antar-versi Android (API 26–35), pembatasan SAF baru, atau *edge case* OEM (HyperOS/MIUI, XOS/HiOS, ColorOS) yang belum tertulis di `PRD.md`, **berhenti sejenak dan tanya** sambil sebutkan opsi singkat.
 * **Zero-Gimmick Honesty:** Dilarang memalsukan progres, mengarang angka sampah, atau menulis klaim "RAM boost / pendingin instan". Seluruh angka byte dan suhu wajib berasal dari API sistem nyata (`StatFs`, `MediaStore`, `BatteryManager`, `UsageStatsManager`, atau output `Shizuku`).

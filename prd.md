@@ -16,7 +16,7 @@
 | **Tagline / Deskripsi 1 Kalimat** | Aplikasi pembersih cache, sampah media sosial, dan pemantau suhu HP Android yang 100% offline, bebas iklan, berdesain *Liquid Glass* yang ringan, dan jujur tanpa gimmick. |
 | **Platform Target** | Android Native (smartphone), `minSdk 26` (Android 8.0 Oreo) – `targetSdk 35` (Android 15) |
 | **Distribusi v1** | Siap Google Play Store (Mode Standar) dengan toggle opsional Shizuku untuk *power-user* |
-| **Model Bisnis** | 100% gratis, offline, tanpa login/akun, tanpa iklan di v1 |
+| **Model Bisnis** | **Prinsip Permanen (v1, v2, dan seterusnya):** 100% GRATIS selamanya untuk semua pengguna, 100% offline tanpa izin `INTERNET`, tanpa iklan (*no ads SDK*), tanpa sistem berbayar/prabayar/langganan/fitur Pro yang dikunci, tanpa login/akun/registrasi, dan tanpa pelacak/telemetry. |
 
 ### Masalah Utama (Fakta & Observasi Lapangan)
 
@@ -108,7 +108,7 @@
 * Jadwal pemindaian otomatis & notifikasi pintar latar belakang (untuk v1 cukup kesiapan struktur WorkManager tanpa aktif paksa).
 * *Wireless Debugging / on-device ADB* mandiri (tanpa aplikasi Shizuku) & dukungan **Root** (`libsu`).
 * Toggle **pemilih tema manual (Terang / Gelap / Sistem)** dengan transisi *liquid ink wipe* — v1 otomatis mengikuti sistem.
-* Login/akun, cloud sync, iklan, donasi, atau paket Pro sekali bayar.
+* **Dilarang Permanen (v1, v2/Phase 4, dan seterusnya — tidak akan pernah dibuat):** iklan dalam bentuk apa pun (*no ads SDK*), sistem berbayar/prabayar/langganan/donasi/fitur Pro terkunci, sistem login/akun/registrasi, sinkronisasi cloud, izin `INTERNET`, maupun pelacak/telemetry.
 
 ---
 
@@ -148,7 +148,7 @@
 | `NFR-01` | **Performa Scan** | Pemindaian awal Quick Clean di storage 128 GB (hingga 20.000 metadata file) selesai ≤ 8 detik di thread IO tanpa ANR (`Application Not Responding`). |
 | `NFR-02` | **Frame Rate & Motion** | Seluruh animasi Compose (*spring*, *stagger*, *rolling numbers*, *morph*) menjaga stabilitas 60 fps di HP RAM 4 GB; efek blur *Liquid Glass* dibatasi/fallback ke semi-transparan halus pada Android < 12 (API < 31) yang tidak mendukung `RenderEffect` agar tidak lag. |
 | `NFR-03` | **Memori & Ukuran APK** | Penggunaan RAM puncak saat idle ≤ 80 MB, saat scanning ≤ 160 MB (selalu *downsample* thumbnail). Ukuran APK rilis setelah R8 shrinking ≤ 15 MB. |
-| `NFR-04` | **Privasi & Keamanan** | 100% offline: **tidak mendeklarasikan** izin `android.permission.INTERNET` di `AndroidManifest.xml` v1. Tidak ada analitik, telemetry, atau iklan pihak ketiga. |
+| `NFR-04` | **Privasi & Keamanan** | 100% offline permanen (v1, v2, dan seterusnya): **tidak pernah mendeklarasikan** izin `android.permission.INTERNET` di `AndroidManifest.xml`. Tidak ada login/akun, analitik, pelacak/telemetry, sistem berbayar/Pro, atau iklan pihak ketiga. |
 | `NFR-05` | **Kepatuhan Google Play** | Tidak memakai `MANAGE_EXTERNAL_STORAGE` di v1 (cukup `MediaStore` + SAF), tidak mengklaim "antivirus" atau "RAM booster", serta tidak meminta `AccessibilityService`. |
 | `NFR-06` | **Reliabilitas & OEM** | Aman dari *crash* pada Android 8.0–15 termasuk ROM ketat (HyperOS/MIUI, XOS/HiOS, ColorOS) saat izin dicabut tiba-tiba dari sistem. |
 | `NFR-07` | **Aksesibilitas & Reduced Motion** | Rasio kontras teks ≥ 4.5:1 di atas permukaan kaca; semua tombol ikon memiliki `contentDescription` dan label teks; jika *Animator duration scale* sistem diset `0` (*reduced motion*), animasi besar otomatis berubah menjadi *cross-fade* halus. |
@@ -209,7 +209,7 @@ plong-android/
 | Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) | ✅ Ya | ✅ Ya | Akses terarah ke folder `Android/media/com.whatsapp` & Telegram |
 | `PACKAGE_USAGE_STATS` (Special Access) | Opsional | Opsional | Mendeteksi aplikasi aktif/boros pada fitur Pendingin HP |
 | `Shizuku Binder Permission` | ❌ Tidak | ✅ Ya | Menjalankan `pm trim-caches` dan `am force-stop` otomatis |
-| `INTERNET` | ❌ Tidak ada | ❌ Tidak ada | Aplikasi 100% offline di v1 |
+| `INTERNET` | ❌ Tidak ada | ❌ Tidak ada | Aplikasi 100% offline permanen (v1, v2, dan seterusnya) |
 | `MANAGE_EXTERNAL_STORAGE` | ❌ Tidak ada | ❌ Tidak ada | Dihindari demi kepatuhan Play Store |
 
 ---
@@ -364,7 +364,7 @@ Phase 4 – Future (v2 / TBD)
 3. **Liquid Glass yang Ramah HP Kentang:** Gunakan estetika *frosted/pearl glass* pastel mint-putih dengan tepi *specular highlight* `1px` dan `tabular-nums`, tetapi wajib menyediakan *fallback* semi-transparan ringan pada perangkat Android < 12 atau RAM kecil agar frame rate tetap 60 fps.
 4. **Satu Antarmuka Engine (`Strategy Pattern`):** UI tidak boleh mengecek logika Shizuku/ADB/Root secara langsung. Seluruh aksi istimewa wajib melewati abstraksi `PrivilegeEngine` agar penambahan Wireless ADB/Root di v2 tidak merombak UI.
 5. **Motion yang Punya Tujuan & Interruptible:** Animasi harus memperkuat umpan balik fisik (*tactile press*, *hold-to-confirm*, *rolling numbers*, *morph button*), bukan menghambat kecepatan kerja. Selalu hormati *reduced motion*.
-6. **100% Offline & Zero Clutter:** Tidak ada izin `INTERNET`, tidak ada iklan, maksimal 4 tab di *Glass Bar* berlabel jelas, dan hanya 1 tombol aksi solid per layar.
+6. **100% Gratis Selamanya, Offline & Zero Clutter:** Tidak ada izin `INTERNET`, tidak ada iklan (*no ads SDK*), tidak ada sistem berbayar/prabayar/langganan/fitur Pro yang dikunci, tidak ada login/akun/registrasi, dan tidak ada pelacak/telemetry (berlaku permanen di v1, v2, dan seterusnya). Maksimal 4 tab di *Glass Bar* berlabel jelas, dan hanya 1 tombol aksi solid per layar.
 
 ---
 
@@ -373,8 +373,8 @@ Phase 4 – Future (v2 / TBD)
 ### Aturan Wajib untuk AI Coding Agent
 
 1. **Kerjakan satu fase dalam satu waktu** sesuai urutan di Bagian 9. Jangan melompat ke Phase 2 sebelum Phase 1 selesai dan lolos build.
-2. **Jangan mengubah schema Room/DataStore, daftar route, izin `AndroidManifest`, atau menambah fitur di luar Scope v1** (seperti `dHash`, Wireless ADB, Root, atau iklan) tanpa persetujuan eksplisit pemilik proyek.
-3. **Dilarang menambahkan izin `INTERNET` atau `MANAGE_EXTERNAL_STORAGE`** di v1.
+2. **Jangan mengubah schema Room/DataStore, daftar route, izin `AndroidManifest`, atau menambah fitur di luar Scope aktif** tanpa persetujuan eksplisit pemilik proyek.
+3. **Larangan permanen (v1, v2, dan seterusnya):** dilarang menambahkan izin `INTERNET`, `MANAGE_EXTERNAL_STORAGE` (di v1), SDK iklan, pelacak/telemetry, sistem login/akun/registrasi, maupun sistem berbayar/langganan/fitur Pro terkunci.
 4. **Wajib bertanya terlebih dahulu** jika menemukan konflik perilaku antar-versi Android (API 26–35), pembatasan SAF baru, atau edge case OEM yang tidak tercantum di PRD ini.
 5. **Performa Compose:** Selalu gunakan `@Immutable` / `@Stable` pada UI state, berikan `key` unik pada setiap `LazyColumn`, dan pindahkan seluruh I/O file ke `Dispatchers.IO`.
 

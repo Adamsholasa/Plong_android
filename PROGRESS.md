@@ -51,14 +51,19 @@ Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 * [ ] Peta visual penyimpanan (Treemap)
 * [ ] Jalur Wireless ADB mandiri & opsi Root
 * [ ] Jadwal pembersihan otomatis & pengingat pintar
-* [ ] Rencana dukungan donasi / versi Pro sekali bayar (tetap bebas iklan)
 
-## Keputusan & Catatan Penting
+## Keputusan & Deviasi dari `PRD.md`
 
 * `23 Des 2026` — Pegangan utama dari `prd.md`: Mode Standar + opsi Shizuku, 100% tanpa internet & tanpa iklan, tampilan kaca mint-putih terang yang otomatis ikut mode gelap sistem.
 * `23 Des 2026` — Layanan Shizuku dipasang di modul `:engine:privilege` agar rapi dan otomatis kembali ke Mode Standar kalau Shizuku tidak aktif.
 * `23 Des 2026` — Sumber daya bahasa APK rilis diringkas ke bahasa Indonesia & Inggris saja supaya ukuran APK rilis cuma **1,7 MB**.
 * `24 Des 2026` — Aturan baru ditambahkan ke `AGENTS.md`: semua pesan commit git dan laporan di `PROGRESS.md` wajib memakai Bahasa Indonesia sehari-hari yang santai dan mudah dipahami.
+* `24 Des 2026` — **Keputusan Prinsip Permanen untuk Plong v2 (Phase 4) dan seterusnya:**
+  1. Plong **100% gratis selamanya** buat semua pengguna.
+  2. **Tidak ada iklan** dalam bentuk apa pun (tanpa pustaka iklan).
+  3. **Tidak ada sistem berbayar, prabayar, langganan, donasi, atau fitur Pro yang dikunci** (rencana monetisasi/Pro di Phase 4 resmi dihapus).
+  4. **Tidak ada sistem login, akun, atau pendaftaran**.
+  5. Tetap **100% offline** tanpa izin `INTERNET` dan tanpa pelacak apa pun.
 
 ## Kendala / Yang Masih Perlu Dicek di HP Asli
 
@@ -74,3 +79,4 @@ Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 | `23 Des 2026` | `Phase 3` | Poles animasi tombol/angka/navigasi, cek lint 0 error, dan perkecil APK rilis pakai R8 | Semua 5 cek Gradle lulus, APK rilis **1,7 MB** | Lanjut audit akhir & panduan QA |
 | `24 Des 2026` | `Audit Akhir & QA` | Tambah aturan bahasa santai di `AGENTS.md`, rapikan izin folder SAF ke jalur latar, audit izin manifest & keamanan chat WA/Telegram, dan bikin `docs/QA_CHECKLIST.md` | 29/29 tes lulus, build debug & rilis lulus (APK rilis **1,7 MB**), nol izin internet/semua file | Uji manual di HP fisik pakai `docs/QA_CHECKLIST.md` |
 | `24 Des 2026` | `Otomasi Build APK` | Tambah `.github/workflows/android-apk.yml` buat tes otomatis, bikin APK debug tiap push ke `main`, plus opsi manual bikin APK rilis R8 | Sempat gagal di langkah `setup-android`, lalu diperbaiki pakai Android SDK bawaan runner + `sdkmanager` | Pantau build ulang di tab Actions GitHub |
+| `24 Des 2026` | `Pembaruan Dokumen` | Kunci prinsip permanen di `prd.md`, `AGENTS.md`, dan `PROGRESS.md`: 100% gratis selamanya, tanpa iklan, tanpa fitur berbayar/Pro, tanpa login, dan 100% offline; hapus rencana monetisasi di Phase 4 | Dokumen sudah sinkron semua | Siap lanjut uji di HP fisik atau mulai rencana v2 |
