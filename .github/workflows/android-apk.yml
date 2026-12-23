@@ -1,0 +1,60 @@
+name: Build APK Android Plong
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      build_release:
+        description: "Ikut bangun APK rilis (R8) dan unggah sebagai plong-release-apk"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-apk:
+    name: Tes Unit & Bangun APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Beri izin eksekusi gradlew
+        run: chmod +x gradlew
+
+      - name: Jalankan unit test
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Bangun APK Debug
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Unggah Artifact APK Debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: plong-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Bangun APK Rilis (R8)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Unggah Artifact APK Rilis
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plong-release-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
