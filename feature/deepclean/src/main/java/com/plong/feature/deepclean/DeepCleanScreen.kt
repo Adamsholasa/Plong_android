@@ -1,0 +1,371 @@
+package com.plong.feature.deepclean
+
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plong.core.common.format.ByteSizeFormatter
+import com.plong.core.designsystem.components.ErrorShakeContainer
+import com.plong.core.designsystem.components.HoldToConfirmButton
+import com.plong.core.designsystem.components.LiquidGlassPillShape
+import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
+import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.PlongEmptyStateCard
+import com.plong.core.designsystem.components.SafetyReassuranceBadge
+import com.plong.core.designsystem.theme.PlongTheme
+import com.plong.engine.scanner.model.DeepCleanCategory
+import com.plong.engine.scanner.model.DeepCleanItem
+
+private val THRESHOLD_CHIPS_MB = listOf(50, 100, 250, 500)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DeepCleanScreen(
+    modifier: Modifier = Modifier,
+    viewModel: DeepCleanViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    val deleteConfirmLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.onSystemDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(state.pendingConfirmationUris) {
+        if (state.pendingConfirmationUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val pendingIntent = MediaStore.createDeleteRequest(
+                    context.contentResolver,
+                    state.pendingConfirmationUris,
+                )
+                deleteConfirmLauncher.launch(
+                    IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                )
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+        ) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Deep Clean",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "Pilih manual file besar, folder kosong & residual",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = viewModel::toggleSearchExpanded) {
+                    Icon(
+                        imageVector = if (state.isSearchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = if (state.isSearchExpanded) "Tutup pencarian" else "Cari file",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+
+            if (state.isSearchExpanded) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchQueryChanged,
+                    placeholder = { Text("Cari nama file atau folder...") },
+                    singleLine = true,
+                    shape = LiquidGlassPillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                )
+            }
+
+            // Category Tabs (File Besar / Folder Kosong / Residual)
+            LiquidGlassSurface(
+                shape = LiquidGlassPillShape,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DeepCleanCategory.entries.forEach { category ->
+                        val selected = state.activeCategory == category
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(LiquidGlassPillShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                    },
+                                )
+                                .clickable { viewModel.selectCategory(category) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Threshold Chips for Large Files + Sorting Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.activeCategory == DeepCleanCategory.LARGE_FILE) {
+                    THRESHOLD_CHIPS_MB.forEach { mb ->
+                        FilterChip(
+                            selected = state.thresholdMb == mb,
+                            onClick = { viewModel.selectThresholdMb(mb) },
+                            label = { Text(">${mb}MB") },
+                        )
+                    }
+                }
+                DeepCleanSortOption.entries.forEach { sort ->
+                    FilterChip(
+                        selected = state.sortOption == sort,
+                        onClick = { viewModel.selectSort(sort) },
+                        label = { Text(sort.label) },
+                    )
+                }
+            }
+
+            state.errorMessage?.let { msg ->
+                ErrorShakeContainer(shakeTrigger = state.errorShakeTrigger) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+
+            state.resultMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+
+            val visibleItems = state.visibleItems
+            if (visibleItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${visibleItems.size} item • ${ByteSizeFormatter.format(visibleItems.sumOf { it.sizeBytes })}",
+                        style = PlongTheme.numericTypography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = viewModel::toggleSelectAllVisible) {
+                        val allSelected = visibleItems.all { it.id in state.selectedIds }
+                        Text(if (allSelected) "Batal Pilih Semua" else "Pilih Semua")
+                    }
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = { viewModel.scan(isRefresh = true) },
+                modifier = Modifier.weight(1f),
+            ) {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.isLoading) {
+                        items(count = 4, key = { "deep_skel_$it" }) {
+                            LiquidGlassSkeletonRow()
+                        }
+                    } else if (visibleItems.isEmpty()) {
+                        item(key = "deep_empty") {
+                            PlongEmptyStateCard(
+                                title = "Bersih banget, HP kamu lagi enteng ✨",
+                                subtitle = "Nggak ada ${state.activeCategory.label.lowercase()} yang perlu dibuang saat ini.",
+                                actionLabel = "Scan Ulang",
+                                onAction = { viewModel.scan() },
+                            )
+                        }
+                    } else {
+                        items(
+                            items = visibleItems,
+                            key = { it.id },
+                        ) { item ->
+                            DeepCleanItemRow(
+                                item = item,
+                                checked = item.id in state.selectedIds,
+                                onToggle = { viewModel.toggleSelection(item.id) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sticky Hold-to-Confirm (1.2s) Delete Bar (FR-07)
+        if (state.selectedIds.isNotEmpty()) {
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SafetyReassuranceBadge(
+                        text = "${state.selectedIds.size} item dipilih (${ByteSizeFormatter.format(state.selectedBytes)}) • Hapus manual penuh kendali",
+                    )
+                    HoldToConfirmButton(
+                        label = "Tahan 1,2 dtk untuk Hapus Permanen",
+                        holdingLabel = "Tahan terus sampai penuh...",
+                        enabled = !state.isCleaning,
+                        onConfirmed = viewModel::deleteSelected,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeepCleanItemRow(
+    item: DeepCleanItem,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LiquidGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.displayPath,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = if (item.category == DeepCleanCategory.EMPTY_FOLDER) {
+                    "Kosong"
+                } else {
+                    ByteSizeFormatter.format(item.sizeBytes)
+                },
+                style = PlongTheme.numericTypography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
