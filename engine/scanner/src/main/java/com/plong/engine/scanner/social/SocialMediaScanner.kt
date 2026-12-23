@@ -87,33 +87,83 @@ class SocialMediaScanner @Inject constructor(
         platform: SocialPlatform,
         items: List<SocialMediaItem>,
     ): CleanupExecutionResult = withContext(ioDispatcher) {
-        val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
-
-        // Defense-in-depth: re-verify hardcoded safety filter prior to deleting any URI.
-        val safeItems = items.filter { item ->
-            SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(
-                pathOrUri = "${item.displayPath}/${item.uriString}",
-                fileName = item.name,
+        if (items.isEmpty()) {
+            return@withContext CleanupExecutionResult(
+                deletedItemsCount = 0,
+                skippedItemsCount = 0,
+                failedItemsCount = 0,
+                reportedBytesFreed = 0L,
+                statFsDeltaBytes = 0L,
+                finalBytesFreed = 0L,
+                status = CleanupStatus.SUCCESS,
             )
         }
 
-        val targets = safeItems.map { item ->
-            DeletionTarget.UriTarget(
+        // Phase 1D: Always re-fetch latest whitelist from DataStore right before execution (fail closed).
+        val latestWhitelist = runCatching {
+            preferencesDataSource.preferencesFlow.first().whitelistUris
+        }.getOrElse {
+            return@withContext CleanupExecutionResult(
+                deletedItemsCount = 0,
+                skippedItemsCount = 0,
+                failedItemsCount = items.size,
+                reportedBytesFreed = 0L,
+                statFsDeltaBytes = 0L,
+                finalBytesFreed = 0L,
+                status = CleanupStatus.FAILED,
+            )
+        }
+
+        val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
+        var preFilteredSkippedCount = 0
+        val targets = mutableListOf<DeletionTarget.UriTarget>()
+
+        // Defense-in-depth: re-verify hardcoded safety filter + latest whitelist prior to deleting any URI.
+        for (item in items) {
+            currentCoroutineContext().ensureActive()
+            val isProtected =
+                !SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(
+                    pathOrUri = "${item.displayPath}/${item.uriString}",
+                    fileName = item.name,
+                ) || SocialMediaSafetyFilter.isProtectedMessagingAppRoot(item.displayPath, item.name)
+
+            val isWhitelistedNow = SocialMediaSafetyFilter.isWhitelisted(
+                pathOrUri = item.uriString,
+                whitelistUris = latestWhitelist,
+                secondaryPath = item.displayPath,
+            )
+
+            if (isProtected || isWhitelistedNow) {
+                preFilteredSkippedCount++
+                continue
+            }
+
+            targets += DeletionTarget.UriTarget(
                 uri = Uri.parse(item.uriString),
                 expectedBytes = item.sizeBytes,
                 isSafDocument = item.isSafDocument,
+                expectedName = item.name,
+                expectedLastModifiedMs = item.lastModifiedEpochMs,
+                displayPath = item.displayPath,
+                mimeType = item.mimeType,
             )
         }
 
-        val deletionResult = privilegeEngine.deleteTargets(targets)
+        val deletionResult = if (targets.isNotEmpty()) {
+            privilegeEngine.deleteTargets(targets)
+        } else {
+            com.plong.engine.privilege.DeletionResult(0, 0, 0, 0L)
+        }
         val afterAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
         val statFsDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
         val finalFreed = if (statFsDelta > 0L) statFsDelta else deletionResult.reportedBytesDeleted
+        val totalSkipped = preFilteredSkippedCount + deletionResult.skippedCount
 
         val status = when {
             deletionResult.requiresUserConfirmationUris.isNotEmpty() -> CleanupStatus.PARTIAL
             deletionResult.failedCount > 0 && deletionResult.deletedCount == 0 -> CleanupStatus.FAILED
             deletionResult.failedCount > 0 -> CleanupStatus.PARTIAL
+            totalSkipped > 0 && deletionResult.deletedCount > 0 -> CleanupStatus.PARTIAL
             else -> CleanupStatus.SUCCESS
         }
 
@@ -142,7 +192,7 @@ class SocialMediaScanner @Inject constructor(
 
         CleanupExecutionResult(
             deletedItemsCount = deletionResult.deletedCount,
-            skippedItemsCount = deletionResult.skippedCount,
+            skippedItemsCount = totalSkipped,
             failedItemsCount = deletionResult.failedCount,
             reportedBytesFreed = deletionResult.reportedBytesDeleted,
             statFsDeltaBytes = statFsDelta,
@@ -166,7 +216,7 @@ class SocialMediaScanner @Inject constructor(
         val dirName = directory.name
         if (SocialMediaSafetyFilter.isProtectedDirectoryName(dirName)) return
         if (SocialMediaSafetyFilter.isProtectedChatOrDatabase(relativePrefix, dirName)) return
-        if (SocialMediaSafetyFilter.isWhitelisted(directory.uri.toString(), whitelistUris)) return
+        if (SocialMediaSafetyFilter.isWhitelisted(directory.uri.toString(), whitelistUris, relativePrefix)) return
 
         val children = runCatching { directory.listFiles() }.getOrDefault(emptyArray())
         for (child in children) {
@@ -174,7 +224,7 @@ class SocialMediaScanner @Inject constructor(
             val childName = child.name ?: continue
             val childPath = "$relativePrefix/$childName"
 
-            if (SocialMediaSafetyFilter.isWhitelisted(child.uri.toString(), whitelistUris)) {
+            if (SocialMediaSafetyFilter.isWhitelisted(child.uri.toString(), whitelistUris, childPath)) {
                 continue
             }
 
@@ -277,10 +327,7 @@ class SocialMediaScanner @Inject constructor(
                     }
 
                     val contentUri = ContentUris.withAppendedId(collectionUri, id)
-                    if (
-                        SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris) ||
-                        SocialMediaSafetyFilter.isWhitelisted(fullPath, whitelistUris)
-                    ) {
+                    if (SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris, fullPath)) {
                         continue
                     }
 

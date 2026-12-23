@@ -69,12 +69,58 @@ class QuickCleanScanner @Inject constructor(
 
     suspend fun clean(items: List<QuickCleanItem>): CleanupExecutionResult =
         withContext(ioDispatcher) {
-            val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
-            val safeItems = items.filter { item ->
-                SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(
-                    pathOrUri = item.filePath ?: item.uriString ?: item.displayPath,
-                    fileName = item.name,
+            if (items.isEmpty()) {
+                return@withContext CleanupExecutionResult(
+                    deletedItemsCount = 0,
+                    skippedItemsCount = 0,
+                    failedItemsCount = 0,
+                    reportedBytesFreed = 0L,
+                    statFsDeltaBytes = 0L,
+                    finalBytesFreed = 0L,
+                    status = CleanupStatus.SUCCESS,
                 )
+            }
+
+            // Phase 1D: Always re-fetch latest whitelist from DataStore right before execution (fail closed).
+            val latestWhitelist = runCatching {
+                preferencesDataSource.preferencesFlow.first().whitelistUris
+            }.getOrElse {
+                return@withContext CleanupExecutionResult(
+                    deletedItemsCount = 0,
+                    skippedItemsCount = 0,
+                    failedItemsCount = items.size,
+                    reportedBytesFreed = 0L,
+                    statFsDeltaBytes = 0L,
+                    finalBytesFreed = 0L,
+                    status = CleanupStatus.FAILED,
+                )
+            }
+
+            val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
+            val safeItems = mutableListOf<QuickCleanItem>()
+            var preFilteredSkippedCount = 0
+
+            for (item in items) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val primaryIdentifier = item.filePath ?: item.uriString ?: item.displayPath
+                val isProtected =
+                    !SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(primaryIdentifier, item.name) ||
+                        !SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(item.displayPath, item.name) ||
+                        SocialMediaSafetyFilter.isProtectedMessagingAppRoot(primaryIdentifier, item.name) ||
+                        SocialMediaSafetyFilter.isProtectedMessagingAppRoot(item.displayPath, item.name)
+
+                val isWhitelistedNow =
+                    item.category != QuickCleanCategory.APP_CACHE && (
+                        SocialMediaSafetyFilter.isWhitelisted(primaryIdentifier, latestWhitelist, item.displayPath) ||
+                            (!item.uriString.isNullOrBlank() && SocialMediaSafetyFilter.isWhitelisted(item.uriString, latestWhitelist, item.displayPath)) ||
+                            (!item.filePath.isNullOrBlank() && SocialMediaSafetyFilter.isWhitelisted(item.filePath, latestWhitelist, item.displayPath))
+                        )
+
+                if (isProtected || isWhitelistedNow) {
+                    preFilteredSkippedCount++
+                } else {
+                    safeItems += item
+                }
             }
 
             val hasCacheItems = safeItems.any { it.category == QuickCleanCategory.APP_CACHE }
@@ -86,11 +132,23 @@ class QuickCleanScanner @Inject constructor(
                         uri = Uri.parse(item.uriString),
                         expectedBytes = item.sizeBytes,
                         isSafDocument = item.isSafDocument,
+                        expectedName = item.name,
+                        expectedLastModifiedMs = item.lastModifiedEpochMs,
+                        displayPath = item.displayPath,
                     )
-                    !item.filePath.isNullOrBlank() -> DeletionTarget.FileTarget(
-                        absolutePath = item.filePath,
-                        expectedBytes = item.sizeBytes,
-                    )
+
+                    !item.filePath.isNullOrBlank() -> {
+                        val file = File(item.filePath)
+                        DeletionTarget.FileTarget(
+                            absolutePath = item.filePath,
+                            expectedBytes = item.sizeBytes,
+                            expectedName = file.name.ifBlank { item.name },
+                            expectedLastModifiedMs = item.lastModifiedEpochMs,
+                            displayPath = item.displayPath,
+                            expectedParentPath = file.parent,
+                        )
+                    }
+
                     else -> null
                 }
             }
@@ -116,6 +174,7 @@ class QuickCleanScanner @Inject constructor(
             val totalReported = deletionResult.reportedBytesDeleted + cacheFreedBytes
             // Honest reporting: prefer true StatFs delta when observed, falling back to verified deleted file bytes.
             val finalFreed = if (statFsDelta > 0L) statFsDelta else totalReported
+            val totalSkipped = preFilteredSkippedCount + deletionResult.skippedCount
 
             val totalDeletedCount = deletionResult.deletedCount + if (cacheFreedBytes > 0L) {
                 safeItems.count { it.category == QuickCleanCategory.APP_CACHE }.coerceAtLeast(1)
@@ -124,13 +183,13 @@ class QuickCleanScanner @Inject constructor(
             }
 
             val status = when {
-                deletionResult.requiresUserConfirmationUris.isNotEmpty() && totalDeletedCount > 0 ->
-                    CleanupStatus.PARTIAL
                 deletionResult.requiresUserConfirmationUris.isNotEmpty() ->
                     CleanupStatus.PARTIAL
                 deletionResult.failedCount > 0 && totalDeletedCount == 0 ->
                     CleanupStatus.FAILED
                 deletionResult.failedCount > 0 ->
+                    CleanupStatus.PARTIAL
+                totalSkipped > 0 && totalDeletedCount > 0 ->
                     CleanupStatus.PARTIAL
                 else -> CleanupStatus.SUCCESS
             }
@@ -157,7 +216,7 @@ class QuickCleanScanner @Inject constructor(
 
             CleanupExecutionResult(
                 deletedItemsCount = totalDeletedCount,
-                skippedItemsCount = deletionResult.skippedCount,
+                skippedItemsCount = totalSkipped,
                 failedItemsCount = deletionResult.failedCount,
                 reportedBytesFreed = totalReported,
                 statFsDeltaBytes = statFsDelta,
@@ -254,10 +313,7 @@ class QuickCleanScanner @Inject constructor(
                     if (!SocialMediaSafetyFilter.isSafeQuickCleanCandidate(fullDisplayPath, name)) {
                         continue
                     }
-                    if (
-                        SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris) ||
-                        SocialMediaSafetyFilter.isWhitelisted(fullDisplayPath, whitelistUris)
-                    ) {
+                    if (SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris, fullDisplayPath)) {
                         continue
                     }
 

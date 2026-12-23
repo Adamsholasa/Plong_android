@@ -8,10 +8,15 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.documentfile.provider.DocumentFile
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.safety.ProtectedPackageRegistry
+import com.plong.core.datastore.PlongPreferencesDataSource
+import com.plong.engine.privilege.safety.DeletionSafetyGuard
+import com.plong.engine.privilege.safety.GuardVerdict
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,11 +26,17 @@ import javax.inject.Singleton
 /**
  * Default Play-Store-compliant [PrivilegeEngine] using MediaStore, SAF,
  * app-private cache cleanup, and system App Info intents (FR-05).
+ *
+ * Every deletion passes through [DeletionSafetyGuard] with fresh whitelist revalidation,
+ * and every force-stop passes through [ProtectedPackageRegistry].
  */
 @Singleton
 class StandardEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    private val deletionSafetyGuard: DeletionSafetyGuard,
+    private val protectedPackageRegistry: ProtectedPackageRegistry,
+    private val preferencesDataSource: PlongPreferencesDataSource,
 ) : PrivilegeEngine {
 
     override val mode: PrivilegeMode = PrivilegeMode.STANDARD
@@ -36,25 +47,58 @@ class StandardEngine @Inject constructor(
 
     override suspend fun deleteTargets(targets: List<DeletionTarget>): DeletionResult =
         withContext(ioDispatcher) {
+            if (targets.isEmpty()) {
+                return@withContext DeletionResult(0, 0, 0, 0L)
+            }
+
+            // Fail-closed: fetch latest whitelist right before executing deletions.
+            val latestWhitelist = runCatching {
+                preferencesDataSource.preferencesFlow.first().whitelistUris
+            }.getOrElse {
+                return@withContext DeletionResult(
+                    deletedCount = 0,
+                    skippedCount = 0,
+                    failedCount = targets.size,
+                    reportedBytesDeleted = 0L,
+                    blockedBySafetyCount = targets.size,
+                )
+            }
+
             var deletedCount = 0
             var skippedCount = 0
             var failedCount = 0
+            var blockedBySafetyCount = 0
             var reportedBytesDeleted = 0L
             val confirmationUris = mutableListOf<Uri>()
 
             for (target in targets) {
                 ensureActive()
+
+                when (deletionSafetyGuard.evaluate(target, preloadedWhitelist = latestWhitelist)) {
+                    is GuardVerdict.Missing -> {
+                        skippedCount++
+                        continue
+                    }
+
+                    is GuardVerdict.Blocked -> {
+                        blockedBySafetyCount++
+                        skippedCount++
+                        continue
+                    }
+
+                    is GuardVerdict.Allowed -> Unit
+                }
+
                 when (target) {
                     is DeletionTarget.FileTarget -> {
                         val file = File(target.absolutePath)
                         if (!file.exists()) {
-                            // Already removed by another app — skip cleanly (FR-20).
                             skippedCount++
                             continue
                         }
                         val actualLength = if (file.isFile) file.length() else target.expectedBytes
                         val deleted = runCatching {
-                            if (file.isDirectory) file.delete() else file.delete()
+                            file.delete()
                         }.getOrDefault(false)
                         if (deleted) {
                             deletedCount++
@@ -90,11 +134,9 @@ class StandardEngine @Inject constructor(
                                     deletedCount++
                                     reportedBytesDeleted += target.expectedBytes.coerceAtLeast(0L)
                                 } else {
-                                    // Item already removed externally (FR-20).
                                     skippedCount++
                                 }
                             } catch (_: SecurityException) {
-                                // Android 10+ scoped storage requires explicit user delete dialog.
                                 confirmationUris += target.uri
                             } catch (_: Exception) {
                                 failedCount++
@@ -110,6 +152,7 @@ class StandardEngine @Inject constructor(
                 failedCount = failedCount,
                 reportedBytesDeleted = reportedBytesDeleted,
                 requiresUserConfirmationUris = confirmationUris,
+                blockedBySafetyCount = blockedBySafetyCount,
             )
         }
 
@@ -139,6 +182,18 @@ class StandardEngine @Inject constructor(
         }
 
     override suspend fun forceStopPackage(packageName: String): ForceStopResult {
+        val protection = protectedPackageRegistry.evaluate(packageName)
+        if (protection.isProtected) {
+            return ForceStopResult(
+                packageName = packageName,
+                engineMode = PrivilegeMode.STANDARD,
+                executedAutomatically = false,
+                fallbackAppInfoIntent = null,
+                blockedByProtection = true,
+                blockedReason = protection.reason ?: "Paket sistem/kritis dilindungi dari Force Stop.",
+            )
+        }
+
         return ForceStopResult(
             packageName = packageName,
             engineMode = PrivilegeMode.STANDARD,

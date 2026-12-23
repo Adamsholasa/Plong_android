@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.safety.ProtectedPackageRegistry
 import com.plong.core.common.storage.StorageStatsHelper
 import com.plong.engine.privilege.CacheTrimResult
 import com.plong.engine.privilege.DeletionResult
@@ -39,6 +40,7 @@ class ShizukuEngine @Inject constructor(
     private val shizukuController: ShizukuController,
     private val standardEngine: StandardEngine,
     private val storageStatsHelper: StorageStatsHelper,
+    private val protectedPackageRegistry: ProtectedPackageRegistry,
 ) : PrivilegeEngine {
 
     override val mode: PrivilegeMode = PrivilegeMode.SHIZUKU
@@ -82,7 +84,19 @@ class ShizukuEngine @Inject constructor(
 
     override suspend fun forceStopPackage(packageName: String): ForceStopResult =
         withContext(ioDispatcher) {
-            if (!ShizukuCommandValidator.isValidPackageName(packageName) || !isAvailable()) {
+            val protection = protectedPackageRegistry.evaluate(packageName)
+            if (protection.isProtected || !ShizukuCommandValidator.isSafeToForceStop(packageName)) {
+                return@withContext ForceStopResult(
+                    packageName = packageName,
+                    engineMode = PrivilegeMode.SHIZUKU,
+                    executedAutomatically = false,
+                    fallbackAppInfoIntent = null,
+                    blockedByProtection = true,
+                    blockedReason = protection.reason ?: "Paket sistem/kritis dilindungi dari Force Stop.",
+                )
+            }
+
+            if (!isAvailable()) {
                 return@withContext standardEngine.forceStopPackage(packageName)
             }
 
@@ -96,6 +110,15 @@ class ShizukuEngine @Inject constructor(
                     engineMode = PrivilegeMode.SHIZUKU,
                     executedAutomatically = true,
                     fallbackAppInfoIntent = null,
+                )
+            } else if (exitCode == -10 || exitCode == -11) {
+                ForceStopResult(
+                    packageName = packageName,
+                    engineMode = PrivilegeMode.SHIZUKU,
+                    executedAutomatically = false,
+                    fallbackAppInfoIntent = null,
+                    blockedByProtection = true,
+                    blockedReason = "Ditolak oleh validasi keamanan UserService Shizuku.",
                 )
             } else {
                 standardEngine.forceStopPackage(packageName)

@@ -82,4 +82,18 @@ class ShizukuControllerTest {
         assertFalse(ShizukuCommandValidator.isValidPackageName(""))
         assertFalse(ShizukuCommandValidator.isValidPackageName(null))
     }
+
+    @Test
+    fun forceStopValidator_blocksCriticalSystemShizukuPlongLauncherAndIme() {
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.plong.app"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.plong.app.debug"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("moe.shizuku.privileged.api"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.android.systemui"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.android.settings"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.google.android.gms"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.android.vending"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.google.android.inputmethod.latin"))
+        assertFalse(ShizukuCommandValidator.isSafeToForceStop("com.miui.home"))
+        assertTrue(ShizukuCommandValidator.isSafeToForceStop("com.example.usergame"))
+    }
 }

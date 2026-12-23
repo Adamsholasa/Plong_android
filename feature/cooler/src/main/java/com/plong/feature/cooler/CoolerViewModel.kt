@@ -6,11 +6,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plong.core.common.oem.OemDetector
 import com.plong.core.common.oem.OemType
+import com.plong.core.common.safety.ProtectedPackageRegistry
 import com.plong.core.database.dao.CleanupHistoryDao
 import com.plong.core.database.entity.CleanupHistoryEntity
 import com.plong.core.database.model.CleanupCategory
 import com.plong.core.database.model.CleanupStatus
 import com.plong.core.database.model.EngineType
+import com.plong.core.datastore.PlongPreferencesDataSource
 import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.privilege.PrivilegeMode
 import com.plong.engine.thermal.ActiveAppUsage
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -50,6 +53,8 @@ class CoolerViewModel @Inject constructor(
     private val usageStatsTracker: UsageStatsTracker,
     private val privilegeEngine: PrivilegeEngine,
     private val cleanupHistoryDao: CleanupHistoryDao,
+    private val protectedPackageRegistry: ProtectedPackageRegistry,
+    private val preferencesDataSource: PlongPreferencesDataSource,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -168,7 +173,41 @@ class CoolerViewModel @Inject constructor(
 
     fun forceStopApp(app: ActiveAppUsage) {
         viewModelScope.launch {
+            val protection = protectedPackageRegistry.evaluate(app.packageName)
+            if (protection.isProtected) {
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "${app.appName} dilindungi sistem dan tidak boleh di-force-stop.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
+                return@launch
+            }
+
+            val latestWhitelist = runCatching {
+                preferencesDataSource.preferencesFlow.first().whitelistPackages
+            }.getOrDefault(emptySet())
+            if (app.packageName in latestWhitelist) {
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "${app.appName} ada di Whitelist kamu, dilewati ya.",
+                    )
+                }
+                return@launch
+            }
+
             val result = privilegeEngine.forceStopPackage(app.packageName)
+            if (result.blockedByProtection) {
+                _uiState.update {
+                    it.copy(
+                        statusMessage = result.blockedReason
+                            ?: "${app.appName} dilindungi sistem dan tidak dihentikan.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
+                return@launch
+            }
+
             val now = System.currentTimeMillis()
             cleanupHistoryDao.insert(
                 CleanupHistoryEntity(

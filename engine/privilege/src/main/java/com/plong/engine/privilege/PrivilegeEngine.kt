@@ -11,16 +11,29 @@ enum class PrivilegeMode(val label: String) {
 
 sealed interface DeletionTarget {
     val expectedBytes: Long
+    val expectedName: String?
+    val expectedLastModifiedMs: Long?
+    val displayPath: String?
 
     data class UriTarget(
         val uri: Uri,
         override val expectedBytes: Long,
         val isSafDocument: Boolean = false,
+        override val expectedName: String? = null,
+        override val expectedLastModifiedMs: Long? = null,
+        override val displayPath: String? = null,
+        val mimeType: String? = null,
     ) : DeletionTarget
 
     data class FileTarget(
         val absolutePath: String,
         override val expectedBytes: Long,
+        override val expectedName: String? = null,
+        override val expectedLastModifiedMs: Long? = null,
+        override val displayPath: String? = null,
+        val expectedParentPath: String? = null,
+        val allowedRootPath: String? = null,
+        val allowRecursiveDirectory: Boolean = false,
     ) : DeletionTarget
 }
 
@@ -30,6 +43,7 @@ data class DeletionResult(
     val failedCount: Int,
     val reportedBytesDeleted: Long,
     val requiresUserConfirmationUris: List<Uri> = emptyList(),
+    val blockedBySafetyCount: Int = 0,
 )
 
 data class CacheTrimResult(
@@ -45,6 +59,8 @@ data class ForceStopResult(
     val engineMode: PrivilegeMode,
     val executedAutomatically: Boolean,
     val fallbackAppInfoIntent: Intent? = null,
+    val blockedByProtection: Boolean = false,
+    val blockedReason: String? = null,
 )
 
 /**

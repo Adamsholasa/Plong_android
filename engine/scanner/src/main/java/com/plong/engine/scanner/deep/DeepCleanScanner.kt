@@ -9,6 +9,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.safety.ChatDatabaseSafetyPolicy
+import com.plong.core.common.safety.ProtectedPackageRegistry
 import com.plong.core.common.storage.StorageStatsHelper
 import com.plong.core.database.dao.CleanupHistoryDao
 import com.plong.core.database.entity.CleanupHistoryEntity
@@ -16,6 +18,7 @@ import com.plong.core.database.model.CleanupCategory
 import com.plong.core.database.model.CleanupStatus
 import com.plong.core.database.model.EngineType
 import com.plong.core.datastore.PlongPreferencesDataSource
+import com.plong.engine.privilege.DeletionResult
 import com.plong.engine.privilege.DeletionTarget
 import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.privilege.PrivilegeMode
@@ -30,6 +33,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +49,7 @@ class DeepCleanScanner @Inject constructor(
     private val storageStatsHelper: StorageStatsHelper,
     private val preferencesDataSource: PlongPreferencesDataSource,
     private val cleanupHistoryDao: CleanupHistoryDao,
+    private val protectedPackageRegistry: ProtectedPackageRegistry,
 ) {
 
     suspend fun scanAll(largeFileThresholdMb: Int): List<DeepCleanItem> = withContext(ioDispatcher) {
@@ -72,38 +77,104 @@ class DeepCleanScanner @Inject constructor(
 
     suspend fun clean(items: List<DeepCleanItem>): CleanupExecutionResult =
         withContext(ioDispatcher) {
-            val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
-            val safeItems = items.filter { item ->
-                SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(
-                    pathOrUri = item.filePath ?: item.uriString ?: item.displayPath,
-                    fileName = item.name,
+            if (items.isEmpty()) {
+                return@withContext CleanupExecutionResult(
+                    deletedItemsCount = 0,
+                    skippedItemsCount = 0,
+                    failedItemsCount = 0,
+                    reportedBytesFreed = 0L,
+                    statFsDeltaBytes = 0L,
+                    finalBytesFreed = 0L,
+                    status = CleanupStatus.SUCCESS,
                 )
             }
 
-            val targets = safeItems.mapNotNull { item ->
+            // Phase 1D: Always re-fetch the latest whitelist from DataStore right before execution (fail closed).
+            val latestWhitelist = runCatching {
+                preferencesDataSource.preferencesFlow.first().whitelistUris
+            }.getOrElse {
+                return@withContext CleanupExecutionResult(
+                    deletedItemsCount = 0,
+                    skippedItemsCount = 0,
+                    failedItemsCount = items.size,
+                    reportedBytesFreed = 0L,
+                    statFsDeltaBytes = 0L,
+                    finalBytesFreed = 0L,
+                    status = CleanupStatus.FAILED,
+                )
+            }
+
+            val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
+            val allowedExternalRoot = runCatching {
+                Environment.getExternalStorageDirectory()?.absolutePath
+            }.getOrNull()
+
+            var preFilteredSkippedCount = 0
+            val targets = mutableListOf<DeletionTarget>()
+
+            for (item in items) {
+                currentCoroutineContext().ensureActive()
+                val primaryIdentifier = item.filePath ?: item.uriString ?: item.displayPath
+                val isChatOrMessagingProtected =
+                    !SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(primaryIdentifier, item.name) ||
+                        !SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(item.displayPath, item.name) ||
+                        SocialMediaSafetyFilter.isProtectedMessagingAppRoot(primaryIdentifier, item.name) ||
+                        SocialMediaSafetyFilter.isProtectedMessagingAppRoot(item.displayPath, item.name)
+
+                val isWhitelistedNow =
+                    SocialMediaSafetyFilter.isWhitelisted(primaryIdentifier, latestWhitelist, item.displayPath) ||
+                        (!item.uriString.isNullOrBlank() && SocialMediaSafetyFilter.isWhitelisted(item.uriString, latestWhitelist, item.displayPath)) ||
+                        (!item.filePath.isNullOrBlank() && SocialMediaSafetyFilter.isWhitelisted(item.filePath, latestWhitelist, item.displayPath))
+
+                if (isChatOrMessagingProtected || isWhitelistedNow) {
+                    preFilteredSkippedCount++
+                    continue
+                }
+
                 when {
-                    !item.uriString.isNullOrBlank() -> DeletionTarget.UriTarget(
+                    !item.uriString.isNullOrBlank() -> targets += DeletionTarget.UriTarget(
                         uri = Uri.parse(item.uriString),
                         expectedBytes = item.sizeBytes,
                         isSafDocument = item.isSafDocument,
+                        expectedName = item.name,
+                        expectedLastModifiedMs = item.lastModifiedEpochMs,
+                        displayPath = item.displayPath,
+                        mimeType = item.mimeType,
                     )
-                    !item.filePath.isNullOrBlank() -> DeletionTarget.FileTarget(
-                        absolutePath = item.filePath,
-                        expectedBytes = item.sizeBytes,
-                    )
-                    else -> null
+
+                    !item.filePath.isNullOrBlank() -> {
+                        val file = File(item.filePath)
+                        targets += DeletionTarget.FileTarget(
+                            absolutePath = item.filePath,
+                            expectedBytes = item.sizeBytes,
+                            expectedName = file.name.ifBlank { item.name },
+                            expectedLastModifiedMs = item.lastModifiedEpochMs,
+                            displayPath = item.displayPath,
+                            expectedParentPath = file.parent,
+                            allowedRootPath = allowedExternalRoot,
+                            allowRecursiveDirectory = item.category == DeepCleanCategory.RESIDUAL,
+                        )
+                    }
+
+                    else -> preFilteredSkippedCount++
                 }
             }
 
-            val deletionResult = privilegeEngine.deleteTargets(targets)
+            val deletionResult = if (targets.isNotEmpty()) {
+                privilegeEngine.deleteTargets(targets)
+            } else {
+                DeletionResult(0, 0, 0, 0L)
+            }
             val afterAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
             val statFsDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
             val finalFreed = if (statFsDelta > 0L) statFsDelta else deletionResult.reportedBytesDeleted
+            val totalSkipped = preFilteredSkippedCount + deletionResult.skippedCount
 
             val status = when {
                 deletionResult.requiresUserConfirmationUris.isNotEmpty() -> CleanupStatus.PARTIAL
                 deletionResult.failedCount > 0 && deletionResult.deletedCount == 0 -> CleanupStatus.FAILED
                 deletionResult.failedCount > 0 -> CleanupStatus.PARTIAL
+                totalSkipped > 0 && deletionResult.deletedCount > 0 -> CleanupStatus.PARTIAL
                 else -> CleanupStatus.SUCCESS
             }
 
@@ -129,7 +200,7 @@ class DeepCleanScanner @Inject constructor(
 
             CleanupExecutionResult(
                 deletedItemsCount = deletionResult.deletedCount,
-                skippedItemsCount = deletionResult.skippedCount,
+                skippedItemsCount = totalSkipped,
                 failedItemsCount = deletionResult.failedCount,
                 reportedBytesFreed = deletionResult.reportedBytesDeleted,
                 statFsDeltaBytes = statFsDelta,
@@ -194,10 +265,7 @@ class DeepCleanScanner @Inject constructor(
                     }
 
                     val contentUri = ContentUris.withAppendedId(collectionUri, id)
-                    if (
-                        SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris) ||
-                        SocialMediaSafetyFilter.isWhitelisted(fullPath, whitelistUris)
-                    ) {
+                    if (SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris, fullPath)) {
                         continue
                     }
 
@@ -229,7 +297,7 @@ class DeepCleanScanner @Inject constructor(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
         )
         for (root in publicRoots) {
-            if (root != null && root.exists() && root.canRead()) {
+            if (root != null && root.exists() && root.canRead() && !Files.isSymbolicLink(root.toPath())) {
                 scanEmptyFileDirs(
                     directory = root,
                     isRoot = true,
@@ -264,6 +332,7 @@ class DeepCleanScanner @Inject constructor(
     ) {
         if (depth > MAX_DIR_DEPTH) return
         currentCoroutineContext().ensureActive()
+        if (Files.isSymbolicLink(directory.toPath())) return
 
         val name = directory.name
         if (!isRoot && (name in SYSTEM_CRITICAL_FOLDERS || SocialMediaSafetyFilter.isProtectedDirectoryName(name))) {
@@ -289,7 +358,7 @@ class DeepCleanScanner @Inject constructor(
         }
 
         for (child in children) {
-            if (child.isDirectory) {
+            if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
                 scanEmptyFileDirs(
                     directory = child,
                     isRoot = false,
@@ -316,7 +385,7 @@ class DeepCleanScanner @Inject constructor(
         if (!isRoot && (name in SYSTEM_CRITICAL_FOLDERS || SocialMediaSafetyFilter.isProtectedDirectoryName(name))) {
             return
         }
-        if (SocialMediaSafetyFilter.isWhitelisted(directory.uri.toString(), whitelistUris)) {
+        if (SocialMediaSafetyFilter.isWhitelisted(directory.uri.toString(), whitelistUris, relativePath)) {
             return
         }
 
@@ -351,40 +420,107 @@ class DeepCleanScanner @Inject constructor(
         }
     }
 
+    /**
+     * Phase 1B hardened residual scan:
+     * - Always protects WhatsApp (`com.whatsapp`, `com.whatsapp.w4b`), Telegram (`org.telegram.*`),
+     *   and any folder containing `Databases`, `Backups`, or chat DB files even if PackageManager
+     *   cannot detect the app.
+     * - Accounts for Android 11+ (API 30+) package visibility restrictions without `QUERY_ALL_PACKAGES`:
+     *   if folder ownership cannot be positively verified as uninstalled, fails closed and skips it.
+     */
     private suspend fun scanBasicResidualFolders(
         whitelistUris: Set<String>,
         out: MutableList<DeepCleanItem>,
     ) {
         val externalRoot = Environment.getExternalStorageDirectory() ?: return
         val androidMediaDir = File(externalRoot, "Android/media")
-        if (!androidMediaDir.exists() || !androidMediaDir.canRead()) return
+        if (!androidMediaDir.exists() || !androidMediaDir.canRead() || Files.isSymbolicLink(androidMediaDir.toPath())) {
+            return
+        }
+
+        val dynamicProtectedPackages = protectedPackageRegistry.collectDynamicProtectedPackages()
+        val legacyInstalledPackages = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            getInstalledPackageNamesLegacy()
+        } else {
+            null
+        }
 
         val children = androidMediaDir.listFiles() ?: return
         for (dir in children) {
             currentCoroutineContext().ensureActive()
-            if (!dir.isDirectory) continue
-            val candidatePkg = dir.name
-            if (!candidatePkg.contains('.')) continue
-            if (SocialMediaSafetyFilter.isProtectedChatOrDatabase(dir.absolutePath, candidatePkg)) continue
-            if (SocialMediaSafetyFilter.isWhitelisted(dir.absolutePath, whitelistUris)) continue
+            if (!dir.isDirectory || Files.isSymbolicLink(dir.toPath())) continue
 
-            if (!isPackageInstalled(candidatePkg)) {
-                val folderSize = computeFolderSizeLimited(dir, depth = 0)
-                out += DeepCleanItem(
-                    id = "residual:${dir.absolutePath}",
-                    name = candidatePkg,
-                    displayPath = "Android/media/$candidatePkg",
-                    uriString = null,
-                    filePath = dir.absolutePath,
-                    sizeBytes = folderSize,
-                    lastModifiedEpochMs = dir.lastModified(),
-                    category = DeepCleanCategory.RESIDUAL,
-                )
-            }
+            val candidatePkg = dir.name.trim()
+            if (candidatePkg.lowercase() in dynamicProtectedPackages) continue
+
+            val ownership = resolvePackageOwnership(
+                packageName = candidatePkg,
+                legacyInstalledPackages = legacyInstalledPackages,
+            )
+
+            val hasProtectedContent = containsProtectedChatOrBackupContent(
+                dir = dir,
+                whitelistUris = whitelistUris,
+                depth = 0,
+            )
+
+            val isEligible = ResidualFolderPolicy.isEligibleResidualFolder(
+                packageName = candidatePkg,
+                folderPath = dir.absolutePath,
+                sdkInt = Build.VERSION.SDK_INT,
+                ownership = ownership,
+                containsProtectedChatOrBackupFiles = hasProtectedContent,
+                whitelistUris = whitelistUris,
+                ownPackageName = context.packageName,
+            )
+            if (!isEligible) continue
+
+            val folderSize = computeFolderSizeLimited(dir, depth = 0)
+            out += DeepCleanItem(
+                id = "residual:${dir.absolutePath}",
+                name = candidatePkg,
+                displayPath = "Android/media/$candidatePkg",
+                uriString = null,
+                filePath = dir.absolutePath,
+                sizeBytes = folderSize,
+                lastModifiedEpochMs = dir.lastModified(),
+                category = DeepCleanCategory.RESIDUAL,
+            )
         }
     }
 
-    private fun isPackageInstalled(packageName: String): Boolean {
+    private fun resolvePackageOwnership(
+        packageName: String,
+        legacyInstalledPackages: Set<String>?,
+    ): ResidualFolderPolicy.PackageOwnership {
+        if (isPackageVisibleInstalled(packageName)) {
+            return ResidualFolderPolicy.PackageOwnership.INSTALLED
+        }
+
+        // Android 11+ package visibility prevents proving an arbitrary package is uninstalled
+        // without QUERY_ALL_PACKAGES. Fail closed by marking ownership as UNVERIFIABLE.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return ResidualFolderPolicy.PackageOwnership.UNVERIFIABLE
+        }
+
+        val installed = legacyInstalledPackages ?: return ResidualFolderPolicy.PackageOwnership.UNVERIFIABLE
+        return if (packageName in installed) {
+            ResidualFolderPolicy.PackageOwnership.INSTALLED
+        } else {
+            ResidualFolderPolicy.PackageOwnership.DEFINITELY_UNINSTALLED
+        }
+    }
+
+    private fun getInstalledPackageNamesLegacy(): Set<String>? {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getInstalledPackages(0)
+                .map { it.packageName }
+                .toSet()
+        }.getOrNull()
+    }
+
+    private fun isPackageVisibleInstalled(packageName: String): Boolean {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
@@ -399,11 +535,38 @@ class DeepCleanScanner @Inject constructor(
         }.getOrDefault(false)
     }
 
+    private fun containsProtectedChatOrBackupContent(
+        dir: File,
+        whitelistUris: Set<String>,
+        depth: Int,
+    ): Boolean {
+        // Fail closed when nesting exceeds inspection depth or directory cannot be read.
+        if (depth > MAX_PROTECTED_INSPECT_DEPTH) return true
+        if (Files.isSymbolicLink(dir.toPath())) return true
+        val children = dir.listFiles() ?: return true
+        for (child in children) {
+            if (Files.isSymbolicLink(child.toPath())) return true
+            if (
+                ChatDatabaseSafetyPolicy.isProtectedDirectoryName(child.name) ||
+                ChatDatabaseSafetyPolicy.isProtectedChatOrDatabase(child.absolutePath, child.name) ||
+                SocialMediaSafetyFilter.isWhitelisted(child.absolutePath, whitelistUris)
+            ) {
+                return true
+            }
+            if (child.isDirectory && containsProtectedChatOrBackupContent(child, whitelistUris, depth + 1)) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun computeFolderSizeLimited(dir: File, depth: Int): Long {
-        if (depth > 4) return 0L
+        if (depth > MAX_PROTECTED_INSPECT_DEPTH) return 0L
+        if (Files.isSymbolicLink(dir.toPath())) return 0L
         val children = dir.listFiles() ?: return 0L
         var sum = 0L
         for (child in children) {
+            if (Files.isSymbolicLink(child.toPath())) continue
             sum += if (child.isDirectory) {
                 computeFolderSizeLimited(child, depth + 1)
             } else {
@@ -416,6 +579,7 @@ class DeepCleanScanner @Inject constructor(
     private companion object {
         const val BYTES_PER_MB = 1_000_000L
         const val MAX_DIR_DEPTH = 5
+        const val MAX_PROTECTED_INSPECT_DEPTH = 4
         val SYSTEM_CRITICAL_FOLDERS = setOf(
             "DCIM",
             "Android",

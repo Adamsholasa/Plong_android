@@ -4,11 +4,11 @@ import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import com.plong.core.common.coroutines.IoDispatcher
+import com.plong.core.common.safety.ProtectedPackageRegistry
 import com.plong.core.datastore.PlongPreferencesDataSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,13 +26,16 @@ data class ActiveAppUsage(
 
 /**
  * Queries recently active apps using [UsageStatsManager] on [Dispatchers.IO] when Usage Access
- * special permission is granted, excluding Plong itself, critical system packages, and user whitelist (FR-14).
+ * special permission is granted, excluding all packages guarded by [ProtectedPackageRegistry]
+ * (Plong, Shizuku, active launcher, active IME, System UI, Settings, GMS, Play Store, phone,
+ * alarm, persistent/background system services) and user-whitelisted packages (FR-14).
  */
 @Singleton
 class UsageStatsTracker @Inject constructor(
     @ApplicationContext private val context: Context,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val preferencesDataSource: PlongPreferencesDataSource,
+    private val protectedPackageRegistry: ProtectedPackageRegistry,
 ) {
 
     fun hasUsageStatsPermission(): Boolean {
@@ -82,17 +85,15 @@ class UsageStatsTracker @Inject constructor(
         rawStats
             .asSequence()
             .filter { it.lastTimeUsed >= start }
-            .filter { it.packageName != context.packageName }
             .filter { it.packageName !in whitelistPackages }
             .groupBy { it.packageName }
             .mapNotNull { (packageName, entries) ->
+                if (protectedPackageRegistry.isProtected(packageName)) {
+                    return@mapNotNull null
+                }
+
                 val appInfo = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
                     ?: return@mapNotNull null
-
-                // Skip core non-updated system components to avoid unsafe suggestions.
-                val isSystemApp = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val isUpdatedSystemApp = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                if (isSystemApp && !isUpdatedSystemApp) return@mapNotNull null
 
                 val totalForeground = entries.sumOf { it.totalTimeInForeground }
                 val latestUsed = entries.maxOf { it.lastTimeUsed }

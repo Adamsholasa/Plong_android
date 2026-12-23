@@ -5,10 +5,10 @@
 
 ## Status Sekarang
 
-* **Tahap Sekarang:** `Tahap 3 – Poles Tampilan & Optimasi (Sudah Beres & Lolos Audit Akhir v1.0!)`
-* **Kerjaan Terakhir yang Beres:** `Audit akhir izin aplikasi, cek keamanan chat WA/Telegram, bikin panduan uji HP (docs/QA_CHECKLIST.md), dan cek ukuran APK rilis (1,7 MB)`
-* **Langkah Selanjutnya:** `Uji langsung APK di HP beneran (Xiaomi, Infinix/Tecno, Oppo/Realme RAM 4 GB) pakai panduan di docs/QA_CHECKLIST.md sebelum lanjut ke fitur versi 2`
-* **Status Pengecekan:** `[x] lintDebug` | `[x] compileDebugKotlin` | `[x] testDebugUnitTest (29/29 lulus)` | `[x] assembleDebug` | `[x] assembleRelease (1,7 MB)`
+* **Tahap Sekarang:** `Penguatan Keamanan Kode v1 – Tahap 0 & 1 Beres (Menunggu persetujuan lanjut Tahap 2)`
+* **Kerjaan Terakhir yang Beres:** `Audit menyeluruh kode v1 (docs/AUDIT_V1.md) lalu selesaikan Penguatan Keamanan Tahap 0 & Tahap 1 (P0): daftar paket dilindungi terpusat (Plong, Shizuku, launcher, keyboard aktif, sistem kritis), proteksi folder sisa WhatsApp & Telegram (fail-closed di Android 11+), gerbang keamanan penghapusan terpusat, dan cek ulang Whitelist terbaru sebelum hapus di semua pemindai`
+* **Langkah Selanjutnya:** `Menunggu persetujuan pemilik proyek untuk lanjut ke Penguatan Keamanan Tahap 2 (P1: hapus folder rekursif aman, penanganan MediaStore delete request, kejujuran sensor suhu, izin Android 8–15, dan akurasi riwayat Force Stop)`
+* **Status Pengecekan:** `[x] testDebugUnitTest (56/56 lulus)` | `[x] assembleDebug` | `[ ] lintDebug & assembleRelease (dijadwalkan ulang di Tahap 5)`
 
 ## Perkembangan per Tahap
 
@@ -80,3 +80,5 @@ Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 | `24 Des 2026` | `Audit Akhir & QA` | Tambah aturan bahasa santai di `AGENTS.md`, rapikan izin folder SAF ke jalur latar, audit izin manifest & keamanan chat WA/Telegram, dan bikin `docs/QA_CHECKLIST.md` | 29/29 tes lulus, build debug & rilis lulus (APK rilis **1,7 MB**), nol izin internet/semua file | Uji manual di HP fisik pakai `docs/QA_CHECKLIST.md` |
 | `24 Des 2026` | `Otomasi Build APK` | Tambah `.github/workflows/android-apk.yml` buat tes otomatis, bikin APK debug tiap push ke `main`, plus opsi manual bikin APK rilis R8 | Sempat gagal di langkah `setup-android`, lalu diperbaiki pakai Android SDK bawaan runner + `sdkmanager` | Pantau build ulang di tab Actions GitHub |
 | `24 Des 2026` | `Pembaruan Dokumen` | Kunci prinsip permanen di `prd.md`, `AGENTS.md`, dan `PROGRESS.md`: 100% gratis selamanya, tanpa iklan, tanpa fitur berbayar/Pro, tanpa login, dan 100% offline; hapus rencana monetisasi di Phase 4 | Dokumen sudah sinkron semua | Siap lanjut uji di HP fisik atau mulai rencana v2 |
+| `24 Des 2026` | `Audit Kode v1` | Audit menyeluruh layar, navigasi, kesesuaian PRD, kejujuran angka/suhu, proteksi chat WA/Telegram, dan ketahanan crash lalu disimpan ke `docs/AUDIT_V1.md` | Laporan audit selesai tanpa mengubah kode dulu | Lanjut perbaikan keamanan bertahap dari P0 |
+| `24 Des 2026` | `Penguatan Keamanan Tahap 0–1 (P0)` | Cek ulang semua modul & dependensi, pasang `ProtectedPackageRegistry` (lindungi Plong, Shizuku, launcher, keyboard aktif, dan sistem kritis sampai ke UserService Shizuku), kunci folder WA/Telegram + aturan fail-closed Android 11+ di sisa aplikasi, bangun `DeletionSafetyGuard` (cek symlink/path khusus file, cek izin & metadata khusus URI), serta wajib cek ulang Whitelist terbaru di semua pemindai sebelum hapus | **56/56 tes unit lulus** (27 tes keamanan baru) & `assembleDebug` sukses | Tunggu persetujuan pemilik proyek sebelum masuk Tahap 2 |
