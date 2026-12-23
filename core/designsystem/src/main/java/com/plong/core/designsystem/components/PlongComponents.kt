@@ -1,10 +1,13 @@
 package com.plong.core.designsystem.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -13,7 +16,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,7 +57,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,10 +83,13 @@ import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.core.designsystem.theme.withTabularNums
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Single solid primary pill CTA per screen with tactile press physics.
+ * Single solid primary pill CTA per screen with tactile press physics (`scale 0.96f`).
  */
 @Composable
 fun PlongPrimaryPillButton(
@@ -103,6 +118,194 @@ fun PlongPrimaryPillButton(
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+enum class MorphCtaVisualState {
+    IDLE,
+    BUSY,
+    CONFIRM,
+    COMPLETED,
+}
+
+/**
+ * High-craft morphing Primary Pill CTA for Quick Clean (PRD Section 8, FR-22):
+ * "Gas Sikat!" -> progress pill "Lagi nyapu..." -> checkmark draw + 360ms particle burst -> "Mantap, Kelar!".
+ * Respects [LocalReducedMotion].
+ */
+@Composable
+fun MorphQuickCleanButton(
+    visualState: MorphCtaVisualState,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val targetContainer = when (visualState) {
+        MorphCtaVisualState.IDLE -> MaterialTheme.colorScheme.primary
+        MorphCtaVisualState.BUSY -> MaterialTheme.colorScheme.primaryContainer
+        MorphCtaVisualState.CONFIRM -> MaterialTheme.colorScheme.primary
+        MorphCtaVisualState.COMPLETED -> MaterialTheme.colorScheme.primary
+    }
+    val targetContent = when (visualState) {
+        MorphCtaVisualState.BUSY -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+
+    val containerColor by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = PlongMotionTokens.springOrReducedFade(
+            reducedMotion = reducedMotion,
+            springSpec = PlongMotionTokens.expressiveSpring(),
+        ),
+        label = "MorphCtaContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContent,
+        animationSpec = PlongMotionTokens.springOrReducedFade(reducedMotion),
+        label = "MorphCtaContent",
+    )
+
+    val celebrationProgress = remember { Animatable(0f) }
+    LaunchedEffect(visualState, reducedMotion) {
+        if (visualState == MorphCtaVisualState.COMPLETED) {
+            if (reducedMotion) {
+                celebrationProgress.snapTo(1f)
+            } else {
+                celebrationProgress.snapTo(0f)
+                celebrationProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = PlongMotionTokens.CELEBRATION_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+        } else {
+            celebrationProgress.snapTo(0f)
+        }
+    }
+
+    val particleColor = MaterialTheme.colorScheme.primaryContainer
+
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .tactilePress(interactionSource = interactionSource, enabled = enabled)
+            .clip(LiquidGlassPillShape)
+            .background(if (enabled || visualState == MorphCtaVisualState.BUSY) containerColor else MaterialTheme.colorScheme.surfaceVariant)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Subtle 360ms particle burst when clean completes (skipped when reduced motion is active).
+        if (visualState == MorphCtaVisualState.COMPLETED && !reducedMotion && celebrationProgress.value in 0.01f..0.99f) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val p = celebrationProgress.value
+                val alpha = (1f - p).coerceIn(0f, 1f)
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxRadius = size.height * 0.85f
+                val count = 8
+                for (i in 0 until count) {
+                    val angle = (2.0 * PI * i) / count
+                    val distance = maxRadius * p
+                    val cx = center.x + (cos(angle) * distance * 1.45f).toFloat()
+                    val cy = center.y + (sin(angle) * distance * 0.75f).toFloat()
+                    drawCircle(
+                        color = particleColor.copy(alpha = alpha * 0.85f),
+                        radius = (4.dp.toPx() * (1f - p * 0.5f)).coerceAtLeast(1.5f),
+                        center = Offset(cx, cy),
+                    )
+                }
+            }
+        }
+
+        AnimatedContent(
+            targetState = visualState to label,
+            transitionSpec = {
+                fadeIn(PlongMotionTokens.enterSpec(reducedMotion)) togetherWith
+                    fadeOut(PlongMotionTokens.exitSpec(reducedMotion))
+            },
+            label = "MorphCtaInner",
+        ) { (state, text) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 20.dp),
+            ) {
+                when (state) {
+                    MorphCtaVisualState.BUSY -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.2.dp,
+                            color = contentColor,
+                        )
+                    }
+
+                    MorphCtaVisualState.COMPLETED -> {
+                        CheckmarkDrawIcon(
+                            progress = celebrationProgress.value.coerceIn(0f, 1f),
+                            color = contentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    else -> Unit
+                }
+
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (enabled || state == MorphCtaVisualState.BUSY) {
+                        contentColor
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Animated vector-like checkmark draw canvas used in micro-celebrations (`360ms`, FR-22).
+ */
+@Composable
+fun CheckmarkDrawIcon(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val fullPath = Path().apply {
+            moveTo(size.width * 0.18f, size.height * 0.54f)
+            lineTo(size.width * 0.42f, size.height * 0.78f)
+            lineTo(size.width * 0.84f, size.height * 0.28f)
+        }
+        val segment = Path()
+        val measure = PathMeasure()
+        measure.setPath(fullPath, false)
+        measure.getSegment(0f, measure.length * progress.coerceIn(0f, 1f), segment, true)
+        drawPath(
+            path = segment,
+            color = color,
+            style = Stroke(
+                width = 2.6.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
         )
     }
 }
@@ -139,8 +342,9 @@ fun SafetyReassuranceBadge(
 }
 
 /**
- * Rolling odometer-style numeric text enforcing `tabular-nums`.
- * Falls back to gentle cross-fade when reduced motion is active.
+ * Per-digit rolling odometer numeric text enforcing `tabular-nums` (`fontFeatureSettings = "tnum"`).
+ * Unchanged digits stay locked while changing digits roll smoothly vertically; falls back to gentle
+ * cross-fade when reduced motion is active.
  */
 @Composable
 fun RollingNumericText(
@@ -152,31 +356,47 @@ fun RollingNumericText(
     val reducedMotion = LocalReducedMotion.current
     val tabularStyle = remember(style) { style.withTabularNums() }
 
-    AnimatedContent(
-        targetState = text,
-        transitionSpec = {
-            if (reducedMotion) {
+    if (reducedMotion) {
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
                 fadeIn(tween(PlongMotionTokens.REDUCED_MOTION_FADE_DURATION_MS)) togetherWith
                     fadeOut(tween(PlongMotionTokens.REDUCED_MOTION_FADE_DURATION_MS))
-            } else {
-                (slideInVertically(
-                    animationSpec = PlongMotionTokens.standardSpring(),
-                    initialOffsetY = { it / 2 },
-                ) + fadeIn(tween(140))) togetherWith
-                    (slideOutVertically(
-                        animationSpec = PlongMotionTokens.standardSpring(),
-                        targetOffsetY = { -it / 2 },
-                    ) + fadeOut(tween(110)))
-            }
-        },
+            },
+            modifier = modifier,
+            label = "PlongRollingNumericReduced",
+        ) { value ->
+            Text(text = value, style = tabularStyle, color = color)
+        }
+        return
+    }
+
+    Row(
         modifier = modifier,
-        label = "PlongRollingNumericText",
-    ) { value ->
-        Text(
-            text = value,
-            style = tabularStyle,
-            color = color,
-        )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        text.forEachIndexed { index, char ->
+            AnimatedContent(
+                targetState = char,
+                transitionSpec = {
+                    (slideInVertically(
+                        animationSpec = PlongMotionTokens.standardSpring(),
+                        initialOffsetY = { it / 2 },
+                    ) + fadeIn(tween(140))) togetherWith
+                        (slideOutVertically(
+                            animationSpec = PlongMotionTokens.standardSpring(),
+                            targetOffsetY = { -it / 2 },
+                        ) + fadeOut(tween(100)))
+                },
+                label = "PlongDigit_$index",
+            ) { digit ->
+                Text(
+                    text = digit.toString(),
+                    style = tabularStyle,
+                    color = color,
+                )
+            }
+        }
     }
 }
 
@@ -199,6 +419,15 @@ fun HoldToConfirmButton(
     val progress = remember { Animatable(0f) }
     var isHolding by remember { mutableStateOf(false) }
 
+    val pressScale by animateFloatAsState(
+        targetValue = if (isHolding && !reducedMotion) PlongMotionTokens.TACTILE_PRESS_SCALE else 1f,
+        animationSpec = PlongMotionTokens.springOrReducedFade(
+            reducedMotion = reducedMotion,
+            springSpec = PlongMotionTokens.tactilePressSpring(),
+        ),
+        label = "HoldButtonScale",
+    )
+
     val baseColor = if (enabled) {
         MaterialTheme.colorScheme.errorContainer
     } else {
@@ -218,6 +447,10 @@ fun HoldToConfirmButton(
     Box(
         modifier = modifier
             .height(54.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(LiquidGlassPillShape)
             .background(baseColor)
             .semantics {
@@ -361,7 +594,7 @@ fun ErrorShakeContainer(
 }
 
 /**
- * Friendly empty state card with calm Indonesian copywriting (FR-19).
+ * Friendly empty state card with calm Indonesian copywriting and 220ms animated rise-in entrance (FR-19).
  */
 @Composable
 fun PlongEmptyStateCard(
@@ -371,7 +604,31 @@ fun PlongEmptyStateCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    LiquidGlassSurface(modifier = modifier.fillMaxWidth()) {
+    val reducedMotion = LocalReducedMotion.current
+    val entranceProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            entranceProgress.snapTo(1f)
+        } else {
+            entranceProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = PlongMotionTokens.EMPTY_STATE_ENTER_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
+
+    LiquidGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = entranceProgress.value
+                translationY = if (reducedMotion) 0f else (1f - entranceProgress.value) * 20f
+            },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

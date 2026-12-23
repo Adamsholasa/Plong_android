@@ -35,6 +35,7 @@ data class CoolerUiState(
     val trendTemperatures: List<Float> = emptyList(),
     val hasUsagePermission: Boolean = false,
     val isLoadingApps: Boolean = true,
+    val isRefreshing: Boolean = false,
     val activeApps: List<ActiveAppUsage> = emptyList(),
     val detectedOem: OemType = OemDetector.detectCurrent(),
     val engineMode: PrivilegeMode = PrivilegeMode.STANDARD,
@@ -116,7 +117,10 @@ class CoolerViewModel @Inject constructor(
         }
     }
 
-    fun refreshActiveApps(fromPermissionReturn: Boolean = false) {
+    fun refreshActiveApps(
+        fromPermissionReturn: Boolean = false,
+        isRefresh: Boolean = false,
+    ) {
         viewModelScope.launch {
             val granted = usageStatsTracker.hasUsageStatsPermission()
             if (!granted) {
@@ -124,6 +128,7 @@ class CoolerViewModel @Inject constructor(
                     state.copy(
                         hasUsagePermission = false,
                         isLoadingApps = false,
+                        isRefreshing = false,
                         activeApps = emptyList(),
                         errorShakeTrigger = if (fromPermissionReturn) {
                             state.errorShakeTrigger + 1
@@ -143,7 +148,8 @@ class CoolerViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     hasUsagePermission = true,
-                    isLoadingApps = true,
+                    isLoadingApps = !isRefresh,
+                    isRefreshing = isRefresh,
                 )
             }
             val apps = usageStatsTracker.getRecentActiveApps()
@@ -151,6 +157,7 @@ class CoolerViewModel @Inject constructor(
                 it.copy(
                     hasUsagePermission = true,
                     isLoadingApps = false,
+                    isRefreshing = false,
                     activeApps = apps,
                 )
             }

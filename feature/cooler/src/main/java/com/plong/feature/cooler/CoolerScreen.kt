@@ -23,10 +23,12 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ import com.plong.engine.thermal.ActiveAppUsage
 import com.plong.engine.thermal.ThermalLevel
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoolerScreen(
     modifier: Modifier = Modifier,
@@ -104,10 +107,15 @@ fun CoolerScreen(
             )
         }
 
-        LazyColumn(
-            contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = { viewModel.refreshActiveApps(isRefresh = true) },
+            modifier = Modifier.weight(1f),
         ) {
+            LazyColumn(
+                contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             // 1. Live Thermal Hero Card
             item(key = "thermal_hero") {
                 LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
@@ -311,6 +319,7 @@ fun CoolerScreen(
                     }
                 }
             }
+        }
         }
     }
 }

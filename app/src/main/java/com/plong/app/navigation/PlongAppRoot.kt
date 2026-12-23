@@ -1,18 +1,27 @@
 package com.plong.app.navigation
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Dashboard
@@ -43,7 +52,9 @@ import androidx.navigation.compose.rememberNavController
 import com.plong.core.designsystem.components.AuroraBackground
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.motion.PlongMotionTokens
 import com.plong.core.designsystem.motion.tactilePress
+import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.feature.cooler.CoolerScreen
 import com.plong.feature.dashboard.DashboardScreen
 import com.plong.feature.deepclean.DeepCleanScreen
@@ -84,6 +95,7 @@ fun PlongAppRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: PlongRoutes.DASHBOARD
     val showGlassBar = GlassNavTab.entries.any { it.route == currentRoute }
+    val reducedMotion = PlongTheme.isReducedMotion
 
     val navigateToTab: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -104,6 +116,34 @@ fun PlongAppRoot(
             NavHost(
                 navController = navController,
                 startDestination = PlongRoutes.DASHBOARD,
+                enterTransition = {
+                    if (reducedMotion) {
+                        fadeIn(PlongMotionTokens.enterSpec(reducedMotion = true))
+                    } else {
+                        fadeIn(PlongMotionTokens.enterSpec(reducedMotion = false)) +
+                            scaleIn(
+                                initialScale = 0.98f,
+                                animationSpec = PlongMotionTokens.enterSpec(reducedMotion = false),
+                            )
+                    }
+                },
+                exitTransition = {
+                    if (reducedMotion) {
+                        fadeOut(PlongMotionTokens.exitSpec(reducedMotion = true))
+                    } else {
+                        fadeOut(PlongMotionTokens.exitSpec(reducedMotion = false)) +
+                            scaleOut(
+                                targetScale = 0.99f,
+                                animationSpec = PlongMotionTokens.exitSpec(reducedMotion = false),
+                            )
+                    }
+                },
+                popEnterTransition = {
+                    fadeIn(PlongMotionTokens.enterSpec(reducedMotion))
+                },
+                popExitTransition = {
+                    fadeOut(PlongMotionTokens.exitSpec(reducedMotion))
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 composable(PlongRoutes.DASHBOARD) {
@@ -174,66 +214,88 @@ private fun PlongGlassBottomBar(
     onSelectTab: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabs = GlassNavTab.entries
+    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val reducedMotion = PlongTheme.isReducedMotion
+
     LiquidGlassSurface(
         shape = LiquidGlassPillShape,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
-            GlassNavTab.entries.forEach { tab ->
-                val selected = currentRoute == tab.route
-                val interactionSource = remember { MutableInteractionSource() }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(LiquidGlassPillShape)
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
+            val tabWidth = maxWidth / tabs.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = PlongMotionTokens.springOrReducedFade(
+                    reducedMotion = reducedMotion,
+                    springSpec = PlongMotionTokens.expressiveSpring(),
+                ),
+                label = "GlassBarPillOffset",
+            )
+
+            // Elastic sliding pill indicator
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .height(50.dp)
+                    .clip(LiquidGlassPillShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(LiquidGlassPillShape)
+                            .tactilePress(interactionSource)
+                            .semantics {
+                                role = Role.Tab
+                                contentDescription = tab.label
+                            }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onSelectTab(tab.route) },
+                            )
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            modifier = Modifier.size(21.dp),
                         )
-                        .tactilePress(interactionSource)
-                        .semantics {
-                            role = Role.Tab
-                            contentDescription = tab.label
-                        }
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = { onSelectTab(tab.route) },
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    }
                 }
             }
         }

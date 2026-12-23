@@ -69,6 +69,8 @@ import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.MorphCtaVisualState
+import com.plong.core.designsystem.components.MorphQuickCleanButton
 import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.PlongPrimaryPillButton
 import com.plong.core.designsystem.components.RollingNumericText
@@ -704,13 +706,19 @@ private fun QuickCleanCtaCard(
                         else -> Unit
                     }
 
+                    val morphState = when (state.scanPhase) {
+                        QuickCleanPhase.SCANNING, QuickCleanPhase.CLEANING -> MorphCtaVisualState.BUSY
+                        QuickCleanPhase.READY_TO_CLEAN -> MorphCtaVisualState.CONFIRM
+                        QuickCleanPhase.COMPLETED -> MorphCtaVisualState.COMPLETED
+                        else -> MorphCtaVisualState.IDLE
+                    }
+
                     val ctaText = when (state.scanPhase) {
                         QuickCleanPhase.IDLE -> "Gas Sikat!"
-                        QuickCleanPhase.SCANNING -> "Lagi nyapu..."
+                        QuickCleanPhase.SCANNING, QuickCleanPhase.CLEANING -> "Lagi nyapu..."
                         QuickCleanPhase.READY_TO_CLEAN ->
                             "Sikat ${ByteSizeFormatter.format(state.selectedBytes)}"
-                        QuickCleanPhase.CLEANING -> "Lagi nyapu..."
-                        QuickCleanPhase.COMPLETED -> "Mantap, Kelar! Scan Lagi"
+                        QuickCleanPhase.COMPLETED -> "Mantap, Kelar!"
                         else -> "Gas Sikat!"
                     }
 
@@ -725,8 +733,9 @@ private fun QuickCleanCtaCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlongPrimaryPillButton(
-                            text = ctaText,
+                        MorphQuickCleanButton(
+                            visualState = morphState,
+                            label = ctaText,
                             enabled = ctaEnabled,
                             onClick = {
                                 when (state.scanPhase) {
@@ -740,7 +749,7 @@ private fun QuickCleanCtaCard(
                             OutlinedButton(
                                 onClick = onCancelScan,
                                 shape = LiquidGlassPillShape,
-                                modifier = Modifier.height(52.dp),
+                                modifier = Modifier.height(54.dp),
                             ) {
                                 Text("Batal")
                             }
@@ -759,10 +768,12 @@ private fun QuickCleanItemRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle),
+            .tactilePress(interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onToggle),
     ) {
         Row(
             modifier = Modifier

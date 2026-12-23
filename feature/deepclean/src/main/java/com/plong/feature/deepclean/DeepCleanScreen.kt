@@ -55,6 +55,7 @@ import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
 import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
+import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.engine.scanner.model.DeepCleanCategory
 import com.plong.engine.scanner.model.DeepCleanItem
@@ -324,10 +325,14 @@ private fun DeepCleanItemRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = androidx.compose.runtime.remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource()
+    }
     LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle),
+            .tactilePress(interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onToggle),
     ) {
         Row(
             modifier = Modifier
