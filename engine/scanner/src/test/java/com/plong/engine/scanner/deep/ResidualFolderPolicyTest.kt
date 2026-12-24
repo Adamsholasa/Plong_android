@@ -86,6 +86,23 @@ class ResidualFolderPolicyTest {
     }
 
     @Test
+    fun activeWhatsappAndTelegramFolders_neverEnterResidualCandidates() {
+        val activeMessaging = listOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger")
+        for (pkg in activeMessaging) {
+            assertFalse(
+                ResidualFolderPolicy.isEligibleResidualFolder(
+                    packageName = pkg,
+                    folderPath = "/storage/emulated/0/Android/media/$pkg",
+                    sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                    ownership = ResidualFolderPolicy.PackageOwnership.INSTALLED,
+                    containsProtectedChatOrBackupFiles = false,
+                    whitelistUris = emptySet(),
+                ),
+            )
+        }
+    }
+
+    @Test
     fun verifiedUninstalledNormalAppOnLegacyAndroid_isAllowed() {
         assertTrue(
             ResidualFolderPolicy.isEligibleResidualFolder(

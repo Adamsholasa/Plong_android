@@ -337,4 +337,70 @@ class DeletionSafetyGuardTest {
         assertTrue(verdict is GuardVerdict.Blocked)
         assertEquals(GuardBlockReason.IDENTITY_CHANGED, (verdict as GuardVerdict.Blocked).reason)
     }
+
+    @Test
+    fun telegramDatabase_isBlockedInBothFileAndUriValidators() {
+        val root = tempFolder.newFolder("external_tg_db")
+        val tgFile = File(root, "Android/media/org.telegram.messenger/Telegram/Telegram Databases/cache4.db").apply {
+            parentFile?.mkdirs()
+            writeText("telegram sqlite db")
+        }
+
+        val fileVerdict = FileTargetSafetyValidator.validateFileTarget(
+            target = DeletionTarget.FileTarget(
+                absolutePath = tgFile.absolutePath,
+                expectedBytes = tgFile.length(),
+                expectedName = tgFile.name,
+                allowedRootPath = root.absolutePath,
+            ),
+            allowedRoots = listOf(root),
+            latestWhitelist = emptySet(),
+            isAppPackageProtectedOrActive = { false },
+        )
+        assertTrue(fileVerdict is GuardVerdict.Blocked)
+        assertEquals(
+            GuardBlockReason.PROTECTED_DATABASE_OR_BACKUP,
+            (fileVerdict as GuardVerdict.Blocked).reason,
+        )
+
+        val uriVerdict = UriTargetSafetyValidator.validateUriMetadata(
+            uriString = "content://com.android.externalstorage.documents/tree/primary%3ATelegram/document/primary%3ATelegram%2FDatabases%2Ftgnet.dat",
+            targetDisplayPath = "Telegram/Databases/tgnet.dat",
+            expectedName = "tgnet.dat",
+            expectedBytes = 2048L,
+            latestWhitelist = emptySet(),
+            live = UriTargetSafetyValidator.LiveUriMetadata(
+                exists = true,
+                hasAccessPermission = true,
+                liveName = "tgnet.dat",
+                liveSizeBytes = 2048L,
+            ),
+        )
+        assertTrue(uriVerdict is GuardVerdict.Blocked)
+        assertEquals(
+            GuardBlockReason.PROTECTED_DATABASE_OR_BACKUP,
+            (uriVerdict as GuardVerdict.Blocked).reason,
+        )
+    }
+
+    @Test
+    fun uriTarget_newlyAddedSafWhitelist_blocksPreviouslyScannedMediaStoreUri() {
+        val verdict = UriTargetSafetyValidator.validateUriMetadata(
+            uriString = "content://media/external/video/media/777",
+            targetDisplayPath = "Documents/Kerja/presentasi.mp4",
+            expectedName = "presentasi.mp4",
+            expectedBytes = 15_000_000L,
+            latestWhitelist = setOf(
+                "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FKerja",
+            ),
+            live = UriTargetSafetyValidator.LiveUriMetadata(
+                exists = true,
+                hasAccessPermission = true,
+                liveName = "presentasi.mp4",
+                liveSizeBytes = 15_000_000L,
+            ),
+        )
+        assertTrue(verdict is GuardVerdict.Blocked)
+        assertEquals(GuardBlockReason.WHITELISTED, (verdict as GuardVerdict.Blocked).reason)
+    }
 }

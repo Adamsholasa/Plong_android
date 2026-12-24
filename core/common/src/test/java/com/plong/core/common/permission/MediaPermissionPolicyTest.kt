@@ -73,6 +73,27 @@ class MediaPermissionPolicyTest {
     }
 
     @Test
+    fun revokedPermissionMidSession_transitionsSafelyToDenied() {
+        val beforeRevoke = MediaPermissionPolicy.evaluate(
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            grantedPermissions = setOf(
+                MediaPermissionPolicy.PERM_READ_MEDIA_IMAGES,
+                MediaPermissionPolicy.PERM_READ_MEDIA_VIDEO,
+                MediaPermissionPolicy.PERM_READ_MEDIA_AUDIO,
+            ),
+        )
+        assertEquals(MediaAccessLevel.FULL, beforeRevoke.level)
+
+        val afterRevoke = MediaPermissionPolicy.evaluate(
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            grantedPermissions = emptySet(),
+        )
+        assertEquals(MediaAccessLevel.DENIED, afterRevoke.level)
+        assertFalse(afterRevoke.isFullAccess)
+        assertTrue(afterRevoke.isDenied)
+    }
+
+    @Test
     fun restrictedSettingsGuidance_appliesOnAndroid13Plus() {
         assertFalse(MediaPermissionPolicy.isRestrictedSettingsApplicable(Build.VERSION_CODES.S))
         assertTrue(MediaPermissionPolicy.isRestrictedSettingsApplicable(Build.VERSION_CODES.TIRAMISU))
