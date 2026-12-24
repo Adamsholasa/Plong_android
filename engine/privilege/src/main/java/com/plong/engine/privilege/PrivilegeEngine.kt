@@ -77,6 +77,8 @@ interface PrivilegeEngine {
 
     suspend fun isAvailable(): Boolean
 
+    fun refreshAvailability() {}
+
     suspend fun deleteTargets(targets: List<DeletionTarget>): DeletionResult
 
     suspend fun trimAppCaches(targetBytes: Long = Long.MAX_VALUE): CacheTrimResult

@@ -73,6 +73,17 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.onResumeRefreshShizuku()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -186,7 +197,45 @@ fun SettingsScreen(
                 )
             }
 
-            // 5. Required Offline Footer Info
+            // 5. Privacy & Permission Transparency Card (AUDIT P2)
+            item(key = "privacy_transparency_card") {
+                LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Transparansi Izin & Privasi",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "• 100% Offline — tidak punya izin INTERNET, jadi data kamu tidak pernah keluar dari HP.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "• Tanpa AccessibilityService & tanpa akses semua file (MANAGE_EXTERNAL_STORAGE).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "• 100% Gratis selamanya — tanpa iklan, tanpa akun/login, dan tanpa pelacak.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "• Database & backup chat WhatsApp/Telegram dikunci permanen agar selalu aman.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // 6. Required Offline Footer Info
             item(key = "footer_info") {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(

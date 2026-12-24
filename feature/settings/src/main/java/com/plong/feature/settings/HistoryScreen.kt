@@ -180,6 +180,7 @@ private fun HistoryEntryCard(
         CleanupStatus.PARTIAL -> "Sebagian"
         CleanupStatus.CANCELLED -> "Dibatalkan"
         CleanupStatus.FAILED -> "Gagal"
+        CleanupStatus.UNKNOWN -> "Tidak Diketahui"
         CleanupStatus.ACTION_OPENED -> "Info Dibuka"
         CleanupStatus.STOP_CONFIRMED -> "Dihentikan"
         CleanupStatus.STOP_FAILED -> "Gagal Henti"

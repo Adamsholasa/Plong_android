@@ -277,18 +277,23 @@ class DeepCleanViewModel @Inject constructor(
                     failedCount = result.failedItemsCount,
                     pendingConfirmationCount = result.requiresUserConfirmationUris.size,
                 )
-                val freedLabel = ByteSizeFormatter.format(result.finalBytesFreed)
+                val reportedLabel = ByteSizeFormatter.format(result.reportedBytesDeleted)
+                val statFsNote = if (result.measuredStorageDeltaBytes > 0L) {
+                    " • Delta ruang sistem (StatFs): +${ByteSizeFormatter.format(result.measuredStorageDeltaBytes)}"
+                } else {
+                    ""
+                }
 
                 val resultMsg = when (opState) {
                     DeleteOperationState.AWAITING_CONFIRMATION ->
                         "Menunggu konfirmasi hapus Android (${result.requiresUserConfirmationUris.size} media)..."
 
                     DeleteOperationState.SUCCESS ->
-                        "Plong! $freedLabel (${result.deletedItemsCount} item) berhasil diusir ✨"
+                        "Plong! $reportedLabel (${result.deletedItemsCount} item) terverifikasi terhapus$statFsNote ✨"
 
                     DeleteOperationState.PARTIAL -> buildString {
                         if (result.deletedItemsCount > 0) {
-                            append("$freedLabel (${result.deletedItemsCount} item) berhasil dihapus. ")
+                            append("$reportedLabel (${result.deletedItemsCount} item) terverifikasi terhapus$statFsNote. ")
                         }
                         if (result.unsupportedNonMediaCount > 0) {
                             append("${result.unsupportedNonMediaCount} file non-media butuh hapus manual/SAF. ")

@@ -58,7 +58,10 @@ data class DashboardUiState(
     val deleteOperationState: DeleteOperationState = DeleteOperationState.IDLE,
     val foundItems: List<QuickCleanItem> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
-    val lastFreedBytes: Long = 0L,
+    val lastEstimatedTargetBytes: Long = 0L,
+    val lastReportedBytesDeleted: Long = 0L,
+    val lastMeasuredStorageDeltaBytes: Long = 0L,
+    val lastCacheTrimDeltaBytes: Long = 0L,
     val lastDeletedCount: Int = 0,
     val lastSkippedCount: Int = 0,
     val lastFailedCount: Int = 0,
@@ -101,6 +104,15 @@ class DashboardViewModel @Inject constructor(
         refreshStorageSnapshot(initial = true)
         observeThermal()
         observeEngineMode()
+    }
+
+    /**
+     * Phase 2E + 3B: Refresh both MediaStore permission state and Shizuku Binder availability
+     * whenever the user returns to the app foreground.
+     */
+    fun onResumeRefresh() {
+        refreshMediaPermissionState()
+        privilegeEngine.refreshAvailability()
     }
 
     fun refreshMediaPermissionState() {
@@ -296,7 +308,10 @@ class DashboardViewModel @Inject constructor(
                         deleteOperationState = opState,
                         foundItems = remaining,
                         selectedIds = remaining.map { item -> item.id }.toSet(),
-                        lastFreedBytes = result.finalBytesFreed,
+                        lastEstimatedTargetBytes = result.estimatedTargetBytes,
+                        lastReportedBytesDeleted = result.reportedBytesDeleted,
+                        lastMeasuredStorageDeltaBytes = result.measuredStorageDeltaBytes,
+                        lastCacheTrimDeltaBytes = result.cacheTrimDeltaBytes,
                         lastDeletedCount = result.deletedItemsCount,
                         lastSkippedCount = result.skippedItemsCount,
                         lastFailedCount = result.failedItemsCount,
@@ -331,6 +346,75 @@ class DashboardViewModel @Inject constructor(
                         scanPhase = QuickCleanPhase.ERROR,
                         deleteOperationState = DeleteOperationState.FAILED,
                         errorMessage = "Gagal membersihkan beberapa file. Coba cek izin penyimpanan dulu ya.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * AUDIT P2: Allows running `pm trim-caches` via Shizuku directly even when Quick Clean finds 0 junk items.
+     */
+    fun trimSystemCachesViaShizuku() {
+        viewModelScope.launch {
+            privilegeEngine.refreshAvailability()
+            _uiState.update {
+                it.copy(
+                    scanPhase = QuickCleanPhase.CLEANING,
+                    deleteOperationState = DeleteOperationState.PROCESSING,
+                    errorMessage = null,
+                    resultDetailMessage = null,
+                    failedItemNames = emptyList(),
+                )
+            }
+            try {
+                val result = quickCleanScanner.trimSystemCachesViaShizuku()
+                val updatedStorage = withContext(ioDispatcher) {
+                    storageStatsHelper.getInternalStorageInfo()
+                }
+                if (result.status == com.plong.core.database.model.CleanupStatus.SUCCESS) {
+                    _uiState.update {
+                        it.copy(
+                            storageInfo = updatedStorage,
+                            scanPhase = QuickCleanPhase.COMPLETED,
+                            deleteOperationState = DeleteOperationState.SUCCESS,
+                            lastEstimatedTargetBytes = 0L,
+                            lastReportedBytesDeleted = 0L,
+                            lastMeasuredStorageDeltaBytes = result.measuredStorageDeltaBytes,
+                            lastCacheTrimDeltaBytes = result.cacheTrimDeltaBytes,
+                            lastDeletedCount = 1,
+                            lastSkippedCount = 0,
+                            lastFailedCount = 0,
+                            manualAppInfoHint = false,
+                            resultDetailMessage = "Perintah trim cache sistem (Shizuku) selesai dijalankan.",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            storageInfo = updatedStorage,
+                            scanPhase = QuickCleanPhase.ERROR,
+                            deleteOperationState = DeleteOperationState.FAILED,
+                            errorMessage = "Shizuku sedang tidak siap atau izin dicabut. Plong kembali ke Mode Standar.",
+                            errorShakeTrigger = it.errorShakeTrigger + 1,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        scanPhase = QuickCleanPhase.EMPTY,
+                        deleteOperationState = DeleteOperationState.CANCELLED,
+                    )
+                }
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        scanPhase = QuickCleanPhase.ERROR,
+                        deleteOperationState = DeleteOperationState.FAILED,
+                        errorMessage = "Gagal menjalankan trim cache sistem via Shizuku.",
                         errorShakeTrigger = it.errorShakeTrigger + 1,
                     )
                 }
@@ -417,8 +501,6 @@ class DashboardViewModel @Inject constructor(
             )
         }
     }
-
-    fun createStorageSettingsIntent() = privilegeEngine.createAppInfoIntent("com.plong.app")
 
     private fun buildResultDetail(
         opState: DeleteOperationState,

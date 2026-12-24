@@ -35,6 +35,7 @@ class PlongTypeConvertersTest {
 
     @Test
     fun newForceStopStatusStrings_deserializeAccurately() {
+        assertEquals(CleanupStatus.UNKNOWN, converters.toCleanupStatus("UNKNOWN"))
         assertEquals(CleanupStatus.ACTION_OPENED, converters.toCleanupStatus("ACTION_OPENED"))
         assertEquals(CleanupStatus.STOP_CONFIRMED, converters.toCleanupStatus("STOP_CONFIRMED"))
         assertEquals(CleanupStatus.STOP_FAILED, converters.toCleanupStatus("STOP_FAILED"))
@@ -43,9 +44,33 @@ class PlongTypeConvertersTest {
 
     @Test
     fun unknownEnumStrings_fallbackSafely() {
-        assertEquals(CleanupCategory.QUICK_CLEAN, converters.toCleanupCategory("UNKNOWN"))
-        assertEquals(EngineType.STANDARD, converters.toEngineType("UNKNOWN"))
-        assertEquals(CleanupStatus.FAILED, converters.toCleanupStatus("UNKNOWN"))
+        assertEquals(CleanupCategory.QUICK_CLEAN, converters.toCleanupCategory("INVALID_CAT"))
+        assertEquals(EngineType.STANDARD, converters.toEngineType("INVALID_ENGINE"))
+        assertEquals(CleanupStatus.FAILED, converters.toCleanupStatus("INVALID_STATUS"))
+    }
+
+    @Test
+    fun cleanupStatusResolver_distinguishesSuccessPartialFailedAndUnknown() {
+        assertEquals(
+            CleanupStatus.SUCCESS,
+            com.plong.core.database.model.CleanupStatusResolver.resolve(3, 3, 0, 0, 0),
+        )
+        assertEquals(
+            CleanupStatus.PARTIAL,
+            com.plong.core.database.model.CleanupStatusResolver.resolve(3, 2, 0, 1, 0),
+        )
+        assertEquals(
+            CleanupStatus.PARTIAL,
+            com.plong.core.database.model.CleanupStatusResolver.resolve(3, 0, 0, 0, 2),
+        )
+        assertEquals(
+            CleanupStatus.FAILED,
+            com.plong.core.database.model.CleanupStatusResolver.resolve(3, 0, 0, 3, 0),
+        )
+        assertEquals(
+            CleanupStatus.UNKNOWN,
+            com.plong.core.database.model.CleanupStatusResolver.resolve(3, 0, 0, 0, 0),
+        )
     }
 
     @Test

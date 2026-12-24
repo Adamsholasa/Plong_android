@@ -309,18 +309,23 @@ class SosmedViewModel @Inject constructor(
                     failedCount = result.failedItemsCount,
                     pendingConfirmationCount = result.requiresUserConfirmationUris.size,
                 )
-                val deletedText = ByteSizeFormatter.format(result.finalBytesFreed)
+                val deletedText = ByteSizeFormatter.format(result.reportedBytesDeleted)
+                val statFsNote = if (result.measuredStorageDeltaBytes > 0L) {
+                    " • Delta ruang sistem (StatFs): +${ByteSizeFormatter.format(result.measuredStorageDeltaBytes)}"
+                } else {
+                    ""
+                }
 
                 val resultMsg = when (opState) {
                     DeleteOperationState.AWAITING_CONFIRMATION ->
                         "Menunggu konfirmasi hapus Android (${result.requiresUserConfirmationUris.size} media ${state.activePlatform.label})..."
 
                     DeleteOperationState.SUCCESS ->
-                        "Plong! $deletedText media ${state.activePlatform.label} berhasil diusir ✨"
+                        "Plong! $deletedText media ${state.activePlatform.label} terverifikasi terhapus$statFsNote ✨"
 
                     DeleteOperationState.PARTIAL -> buildString {
                         if (result.deletedItemsCount > 0) {
-                            append("$deletedText (${result.deletedItemsCount} item) berhasil dihapus. ")
+                            append("$deletedText (${result.deletedItemsCount} item) terverifikasi terhapus$statFsNote. ")
                         }
                         if (result.unsupportedNonMediaCount > 0) {
                             append("${result.unsupportedNonMediaCount} dokumen non-media butuh izin folder SAF. ")

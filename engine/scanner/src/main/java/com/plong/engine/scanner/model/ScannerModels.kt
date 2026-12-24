@@ -84,16 +84,48 @@ data class DeepCleanItem(
     val isSafDocument: Boolean = false,
 )
 
+/**
+ * Strictly separates the three distinct storage measurements (Phase 3A):
+ * - [estimatedTargetBytes]: sum of target sizes estimated before deletion started.
+ * - [reportedBytesDeleted]: verified bytes reported deleted by file/URI deletion operations.
+ * - [measuredStorageDeltaBytes]: raw StatFs free-space delta before vs after (can be affected by other apps).
+ * - [cacheTrimDeltaBytes]: StatFs delta measured specifically during Shizuku `pm trim-caches` or own-cache trim.
+ */
+data class StorageMeasurementSummary(
+    val estimatedTargetBytes: Long,
+    val reportedBytesDeleted: Long,
+    val measuredStorageDeltaBytes: Long,
+    val cacheTrimDeltaBytes: Long = 0L,
+) {
+    val hasStatFsDelta: Boolean get() = measuredStorageDeltaBytes > 0L
+
+    /**
+     * Verified bytes to highlight as primary file-deletion figure — NEVER conflates StatFs delta
+     * with per-file deleted bytes.
+     */
+    val primaryReportedBytes: Long
+        get() = reportedBytesDeleted.coerceAtLeast(0L)
+}
+
 data class CleanupExecutionResult(
     val deletedItemsCount: Int,
     val skippedItemsCount: Int,
     val failedItemsCount: Int,
-    val reportedBytesFreed: Long,
-    val statFsDeltaBytes: Long,
-    val finalBytesFreed: Long,
+    val estimatedTargetBytes: Long = 0L,
+    val reportedBytesDeleted: Long,
+    val measuredStorageDeltaBytes: Long,
+    val cacheTrimDeltaBytes: Long = 0L,
     val requiresUserConfirmationUris: List<Uri> = emptyList(),
     val status: CleanupStatus,
     val manualAppInfoHint: Boolean = false,
     val failedTargetNames: List<String> = emptyList(),
     val unsupportedNonMediaCount: Int = 0,
-)
+) {
+    val storageMeasurement: StorageMeasurementSummary
+        get() = StorageMeasurementSummary(
+            estimatedTargetBytes = estimatedTargetBytes,
+            reportedBytesDeleted = reportedBytesDeleted,
+            measuredStorageDeltaBytes = measuredStorageDeltaBytes,
+            cacheTrimDeltaBytes = cacheTrimDeltaBytes,
+        )
+}

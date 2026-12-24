@@ -18,10 +18,34 @@ enum class CleanupStatus {
     PARTIAL,
     CANCELLED,
     FAILED,
+    UNKNOWN,
     ACTION_OPENED,
     STOP_CONFIRMED,
     STOP_FAILED,
     STOP_UNKNOWN,
+}
+
+/**
+ * Pure status resolver for file/cache cleanup operations ensuring accurate
+ * SUCCESS / PARTIAL / FAILED / UNKNOWN classification without ever disguising
+ * ambiguous or failed executions as SUCCESS (Phase 3C).
+ */
+object CleanupStatusResolver {
+    fun resolve(
+        requestedCount: Int,
+        deletedCount: Int,
+        skippedCount: Int,
+        failedCount: Int,
+        pendingConfirmationCount: Int,
+    ): CleanupStatus = when {
+        pendingConfirmationCount > 0 -> CleanupStatus.PARTIAL
+        failedCount > 0 && deletedCount == 0 -> CleanupStatus.FAILED
+        failedCount > 0 || (skippedCount > 0 && deletedCount > 0) -> CleanupStatus.PARTIAL
+        deletedCount > 0 -> CleanupStatus.SUCCESS
+        skippedCount > 0 -> CleanupStatus.PARTIAL
+        requestedCount > 0 -> CleanupStatus.UNKNOWN
+        else -> CleanupStatus.SUCCESS
+    }
 }
 
 /**

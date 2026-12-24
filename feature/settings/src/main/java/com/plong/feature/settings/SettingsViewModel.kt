@@ -181,6 +181,25 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Phase 3B: Silently refreshes Shizuku Binder status on ON_RESUME so external permission
+     * revocation immediately reflects in UI without restarting the app.
+     */
+    fun onResumeRefreshShizuku() {
+        val status = shizukuController.refreshAvailability()
+        _uiState.update { state ->
+            val revokedExternally = state.isShizukuToggleEnabled && status != ShizukuAvailability.READY
+            state.copy(
+                shizukuAvailability = status,
+                shizukuFeedbackMessage = if (revokedExternally) {
+                    "Izin atau layanan Shizuku berubah (${status.badgeLabel}). Plong otomatis kembali ke Mode Standar."
+                } else {
+                    state.shizukuFeedbackMessage
+                },
+            )
+        }
+    }
+
     fun dismissShizukuDialog() {
         _uiState.update { it.copy(showShizukuGuideDialog = false) }
     }

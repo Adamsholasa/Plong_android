@@ -52,7 +52,7 @@ class StandardEngine @Inject constructor(
             }
 
             // Fail-closed: fetch latest whitelist right before executing deletions.
-            val latestWhitelist = runCatching {
+            val latestWhitelist = com.plong.core.common.coroutines.runCatchingCancellable {
                 preferencesDataSource.preferencesFlow.first().whitelistUris
             }.getOrElse {
                 return@withContext DeletionResult(

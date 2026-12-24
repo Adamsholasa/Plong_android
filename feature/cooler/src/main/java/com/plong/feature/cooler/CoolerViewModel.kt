@@ -39,6 +39,7 @@ data class CoolerUiState(
     val hasUsagePermission: Boolean = false,
     val isLoadingApps: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isBatchStopping: Boolean = false,
     val activeApps: List<ActiveAppUsage> = emptyList(),
     val detectedOem: OemType = OemDetector.detectCurrent(),
     val engineMode: PrivilegeMode = PrivilegeMode.STANDARD,
@@ -71,6 +72,14 @@ class CoolerViewModel @Inject constructor(
         observeThermal()
         observeThermalHistory()
         observeEngineMode()
+        refreshActiveApps()
+    }
+
+    /**
+     * Phase 2E + 3B: Refresh both Usage Access permission and Shizuku availability when returning to foreground.
+     */
+    fun onResumeRefresh() {
+        privilegeEngine.refreshAvailability()
         refreshActiveApps()
     }
 
@@ -107,7 +116,9 @@ class CoolerViewModel @Inject constructor(
                     val now = snapshot.recordedAtEpochMs
                     if (validTemp != null && now - lastRecordedAtMs >= SAMPLE_RECORD_MIN_INTERVAL_MS) {
                         lastRecordedAtMs = now
-                        runCatching { batteryThermalMonitor.recordSample(snapshot) }
+                        com.plong.core.common.coroutines.runCatchingCancellable {
+                            batteryThermalMonitor.recordSample(snapshot)
+                        }
                     }
                 }
         }
@@ -184,6 +195,7 @@ class CoolerViewModel @Inject constructor(
 
     fun forceStopApp(app: ActiveAppUsage) {
         viewModelScope.launch {
+            privilegeEngine.refreshAvailability()
             val protection = protectedPackageRegistry.evaluate(app.packageName)
             if (protection.isProtected) {
                 _uiState.update {
@@ -195,7 +207,7 @@ class CoolerViewModel @Inject constructor(
                 return@launch
             }
 
-            val latestWhitelist = runCatching {
+            val latestWhitelist = com.plong.core.common.coroutines.runCatchingCancellable {
                 preferencesDataSource.preferencesFlow.first().whitelistPackages
             }.getOrDefault(emptySet())
             if (app.packageName in latestWhitelist) {
@@ -268,6 +280,105 @@ class CoolerViewModel @Inject constructor(
                             "Status penghentian ${app.appName} belum dapat dipastikan."
                     },
                 )
+            }
+        }
+    }
+
+    /**
+     * AUDIT P2: Batch force-stop exclusively in Shizuku mode, obeying [ProtectedPackageRegistry]
+     * and latest user whitelist for every single package.
+     */
+    fun forceStopAllViaShizuku() {
+        val currentState = _uiState.value
+        if (currentState.isBatchStopping || currentState.activeApps.isEmpty()) return
+
+        viewModelScope.launch {
+            privilegeEngine.refreshAvailability()
+            if (_uiState.value.engineMode != PrivilegeMode.SHIZUKU) {
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "Hentikan Semua hanya tersedia saat Mode Shizuku aktif.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(isBatchStopping = true, statusMessage = "Menghentikan aplikasi latar belakang via Shizuku...") }
+            try {
+                val latestWhitelist = com.plong.core.common.coroutines.runCatchingCancellable {
+                    preferencesDataSource.preferencesFlow.first().whitelistPackages
+                }.getOrElse {
+                    _uiState.update {
+                        it.copy(
+                            isBatchStopping = false,
+                            statusMessage = "Gagal membaca Whitelist terbaru. Operasi dibatalkan demi keamanan.",
+                            errorShakeTrigger = it.errorShakeTrigger + 1,
+                        )
+                    }
+                    return@launch
+                }
+
+                var confirmedCount = 0
+                var skippedCount = 0
+                var failedCount = 0
+
+                for (app in currentState.activeApps) {
+                    if (protectedPackageRegistry.isProtected(app.packageName) || app.packageName in latestWhitelist) {
+                        skippedCount++
+                        continue
+                    }
+
+                    val result = privilegeEngine.forceStopPackage(app.packageName)
+                    when {
+                        result.executedAutomatically -> confirmedCount++
+                        result.blockedByProtection -> skippedCount++
+                        else -> failedCount++
+                    }
+                }
+
+                val batchStatus = when {
+                    confirmedCount > 0 && failedCount == 0 && skippedCount == 0 -> CleanupStatus.STOP_CONFIRMED
+                    confirmedCount > 0 -> CleanupStatus.PARTIAL
+                    failedCount > 0 -> CleanupStatus.STOP_FAILED
+                    skippedCount > 0 -> CleanupStatus.PARTIAL
+                    else -> CleanupStatus.STOP_UNKNOWN
+                }
+
+                val now = System.currentTimeMillis()
+                cleanupHistoryDao.insert(
+                    CleanupHistoryEntity(
+                        category = CleanupCategory.THERMAL_STOP,
+                        engineUsed = EngineType.SHIZUKU,
+                        itemsAffected = confirmedCount,
+                        bytesFreed = 0L,
+                        status = batchStatus,
+                        note = "Hentikan Semua (Shizuku): $confirmedCount dihentikan, $skippedCount dilindungi/Whitelist, $failedCount gagal",
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isBatchStopping = false,
+                        statusMessage = "Selesai: $confirmedCount app dihentikan otomatis" +
+                            (if (skippedCount > 0) ", $skippedCount dilindungi/Whitelist" else "") +
+                            (if (failedCount > 0) ", $failedCount gagal." else "."),
+                    )
+                }
+                refreshActiveApps(isRefresh = true)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _uiState.update { it.copy(isBatchStopping = false) }
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBatchStopping = false,
+                        statusMessage = "Gagal menjalankan Hentikan Semua via Shizuku.",
+                        errorShakeTrigger = it.errorShakeTrigger + 1,
+                    )
+                }
             }
         }
     }

@@ -345,13 +345,32 @@ fun CoolerScreen(
                     }
                 } else {
                     item(key = "cooler_primary_cta") {
-                        PlongPrimaryPillButton(
-                            text = "Dinginkan Aplikasi Teratas",
-                            onClick = {
-                                state.activeApps.firstOrNull()?.let(viewModel::forceStopApp)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlongPrimaryPillButton(
+                                text = "Dinginkan Aplikasi Teratas",
+                                onClick = {
+                                    state.activeApps.firstOrNull()?.let(viewModel::forceStopApp)
+                                },
+                                enabled = !state.isBatchStopping,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (state.engineMode == com.plong.engine.privilege.PrivilegeMode.SHIZUKU) {
+                                OutlinedButton(
+                                    onClick = viewModel::forceStopAllViaShizuku,
+                                    enabled = !state.isBatchStopping,
+                                    shape = LiquidGlassPillShape,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        if (state.isBatchStopping) {
+                                            "Menghentikan aplikasi..."
+                                        } else {
+                                            "Hentikan Semua (Mode Shizuku)"
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                     items(
                         items = state.activeApps,

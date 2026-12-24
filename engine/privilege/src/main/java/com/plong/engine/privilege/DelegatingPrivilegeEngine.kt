@@ -47,6 +47,10 @@ class DelegatingPrivilegeEngine @Inject constructor(
 
     override suspend fun isAvailable(): Boolean = true
 
+    override fun refreshAvailability() {
+        shizukuController.refreshAvailability()
+    }
+
     override suspend fun deleteTargets(targets: List<DeletionTarget>): DeletionResult =
         resolveActiveEngine().deleteTargets(targets)
 
@@ -63,7 +67,7 @@ class DelegatingPrivilegeEngine @Inject constructor(
         standardEngine.createSafTreeIntent(initialRelativePath)
 
     private suspend fun resolveActiveEngine(): PrivilegeEngine {
-        val shizukuEnabled = runCatching {
+        val shizukuEnabled = com.plong.core.common.coroutines.runCatchingCancellable {
             preferencesDataSource.preferencesFlow.first().isShizukuEnabled
         }.getOrDefault(false)
 

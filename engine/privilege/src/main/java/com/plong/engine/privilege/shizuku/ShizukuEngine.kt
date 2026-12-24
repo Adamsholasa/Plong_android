@@ -52,6 +52,10 @@ class ShizukuEngine @Inject constructor(
     override suspend fun isAvailable(): Boolean =
         shizukuController.refreshAvailability() == ShizukuAvailability.READY
 
+    override fun refreshAvailability() {
+        shizukuController.refreshAvailability()
+    }
+
     override suspend fun deleteTargets(targets: List<DeletionTarget>): DeletionResult =
         standardEngine.deleteTargets(targets)
 

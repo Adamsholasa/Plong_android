@@ -327,6 +327,7 @@ fun DashboardScreen(
                         onStartScan = { permissionLauncher.launch(mediaPermissions) },
                         onConfirmClean = viewModel::confirmQuickClean,
                         onCancelScan = viewModel::cancelScan,
+                        onTrimShizukuCache = viewModel::trimSystemCachesViaShizuku,
                         onOpenStorageSettings = {
                             runCatching {
                                 context.startActivity(
@@ -618,17 +619,31 @@ private fun QuickCleanCtaCard(
     onStartScan: () -> Unit,
     onConfirmClean: () -> Unit,
     onCancelScan: () -> Unit,
+    onTrimShizukuCache: () -> Unit,
     onOpenStorageSettings: () -> Unit,
     onOpenAppSettings: () -> Unit,
 ) {
     when (state.scanPhase) {
         QuickCleanPhase.EMPTY -> {
-            PlongEmptyStateCard(
-                title = "Bersih banget, HP kamu lagi enteng ✨",
-                subtitle = "Nggak ada cache aman, APK bekas, atau file temp yang numpuk sekarang.",
-                actionLabel = "Scan Ulang",
-                onAction = onStartScan,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlongEmptyStateCard(
+                    title = "Bersih banget, HP kamu lagi enteng ✨",
+                    subtitle = "Nggak ada cache aman, APK bekas, atau file temp yang numpuk sekarang.",
+                    actionLabel = "Scan Ulang",
+                    onAction = onStartScan,
+                )
+                if (state.engineMode == com.plong.engine.privilege.PrivilegeMode.SHIZUKU) {
+                    OutlinedButton(
+                        onClick = onTrimShizukuCache,
+                        shape = LiquidGlassPillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                    ) {
+                        Text("Bersihkan Cache Sistem (Shizuku)")
+                    }
+                }
+            }
         }
 
         QuickCleanPhase.ERROR -> {
@@ -748,15 +763,19 @@ private fun QuickCleanCtaCard(
                         }
 
                         QuickCleanPhase.COMPLETED -> {
-                            val freedLabel = ByteSizeFormatter.format(state.lastFreedBytes)
+                            val reportedLabel = ByteSizeFormatter.format(state.lastReportedBytesDeleted)
                             val isPartial = state.deleteOperationState ==
                                 com.plong.core.common.safety.DeleteOperationState.PARTIAL
+                            val headline = when {
+                                state.lastReportedBytesDeleted == 0L && state.lastCacheTrimDeltaBytes > 0L ->
+                                    "Cache sistem dibersihkan (delta StatFs +${ByteSizeFormatter.format(state.lastCacheTrimDeltaBytes)})"
+                                isPartial ->
+                                    "Selesai sebagian ($reportedLabel terverifikasi terhapus)"
+                                else ->
+                                    "Plong! $reportedLabel terverifikasi terhapus ✨"
+                            }
                             Text(
-                                text = if (isPartial) {
-                                    "Selesai sebagian ($freedLabel dibersihkan)"
-                                } else {
-                                    "Plong! $freedLabel berhasil diusir ✨"
-                                },
+                                text = headline,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (isPartial) {
                                     MaterialTheme.colorScheme.onSurface
@@ -766,10 +785,24 @@ private fun QuickCleanCtaCard(
                             )
                             Text(
                                 text = state.resultDetailMessage
-                                    ?: "${state.lastDeletedCount} item aman dibersihkan berdasarkan pengukuran riil sistem.",
+                                    ?: "${state.lastDeletedCount} item aman dibersihkan berdasarkan hasil operasi nyata.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (state.lastEstimatedTargetBytes > 0L) {
+                                Text(
+                                    text = "Estimasi awal: ${ByteSizeFormatter.format(state.lastEstimatedTargetBytes)} • Terverifikasi terhapus: $reportedLabel",
+                                    style = PlongTheme.numericTypography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (state.lastMeasuredStorageDeltaBytes > 0L) {
+                                Text(
+                                    text = "Perubahan ruang kosong sistem (StatFs): +${ByteSizeFormatter.format(state.lastMeasuredStorageDeltaBytes)} (bisa dipengaruhi aktivitas aplikasi lain)",
+                                    style = PlongTheme.numericTypography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (state.failedItemNames.isNotEmpty()) {
                                 Text(
                                     text = "Gagal dihapus (${state.failedItemNames.size}): ${state.failedItemNames.take(3).joinToString(", ")}" +

@@ -92,24 +92,26 @@ class SocialMediaScanner @Inject constructor(
                 deletedItemsCount = 0,
                 skippedItemsCount = 0,
                 failedItemsCount = 0,
-                reportedBytesFreed = 0L,
-                statFsDeltaBytes = 0L,
-                finalBytesFreed = 0L,
+                estimatedTargetBytes = 0L,
+                reportedBytesDeleted = 0L,
+                measuredStorageDeltaBytes = 0L,
                 status = CleanupStatus.SUCCESS,
             )
         }
 
-        // Phase 1D: Always re-fetch latest whitelist from DataStore right before execution (fail closed).
-        val latestWhitelist = runCatching {
+        val estimatedTargetBytes = items.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+
+        // Phase 1D + 3C: Always re-fetch latest whitelist right before execution without swallowing CancellationException.
+        val latestWhitelist = com.plong.core.common.coroutines.runCatchingCancellable {
             preferencesDataSource.preferencesFlow.first().whitelistUris
         }.getOrElse {
             return@withContext CleanupExecutionResult(
                 deletedItemsCount = 0,
                 skippedItemsCount = 0,
                 failedItemsCount = items.size,
-                reportedBytesFreed = 0L,
-                statFsDeltaBytes = 0L,
-                finalBytesFreed = 0L,
+                estimatedTargetBytes = estimatedTargetBytes,
+                reportedBytesDeleted = 0L,
+                measuredStorageDeltaBytes = 0L,
                 status = CleanupStatus.FAILED,
             )
         }
@@ -155,20 +157,20 @@ class SocialMediaScanner @Inject constructor(
             com.plong.engine.privilege.DeletionResult(0, 0, 0, 0L)
         }
         val afterAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
-        val statFsDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
-        val finalFreed = if (statFsDelta > 0L) statFsDelta else deletionResult.reportedBytesDeleted
+        val measuredStorageDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
+        val reportedBytesDeleted = deletionResult.reportedBytesDeleted
         val totalSkipped = preFilteredSkippedCount + deletionResult.skippedCount
 
-        val status = when {
-            deletionResult.requiresUserConfirmationUris.isNotEmpty() -> CleanupStatus.PARTIAL
-            deletionResult.failedCount > 0 && deletionResult.deletedCount == 0 -> CleanupStatus.FAILED
-            deletionResult.failedCount > 0 -> CleanupStatus.PARTIAL
-            totalSkipped > 0 && deletionResult.deletedCount > 0 -> CleanupStatus.PARTIAL
-            else -> CleanupStatus.SUCCESS
-        }
+        val status = com.plong.core.database.model.CleanupStatusResolver.resolve(
+            requestedCount = items.size,
+            deletedCount = deletionResult.deletedCount,
+            skippedCount = totalSkipped,
+            failedCount = deletionResult.failedCount,
+            pendingConfirmationCount = deletionResult.requiresUserConfirmationUris.size,
+        )
 
         val now = System.currentTimeMillis()
-        if (deletionResult.deletedCount > 0 || finalFreed > 0L) {
+        if (deletionResult.deletedCount > 0 || reportedBytesDeleted > 0L) {
             cleanupHistoryDao.insert(
                 CleanupHistoryEntity(
                     category = when (platform) {
@@ -181,9 +183,9 @@ class SocialMediaScanner @Inject constructor(
                         EngineType.STANDARD
                     },
                     itemsAffected = deletionResult.deletedCount,
-                    bytesFreed = finalFreed,
+                    bytesFreed = reportedBytesDeleted,
                     status = status,
-                    note = "Pembersihan media ${platform.label} (${deletionResult.deletedCount} item)",
+                    note = "Pembersihan media ${platform.label} (${deletionResult.deletedCount} item terverifikasi)",
                     createdAt = now,
                     updatedAt = now,
                 ),
@@ -194,9 +196,9 @@ class SocialMediaScanner @Inject constructor(
             deletedItemsCount = deletionResult.deletedCount,
             skippedItemsCount = totalSkipped,
             failedItemsCount = deletionResult.failedCount,
-            reportedBytesFreed = deletionResult.reportedBytesDeleted,
-            statFsDeltaBytes = statFsDelta,
-            finalBytesFreed = finalFreed,
+            estimatedTargetBytes = estimatedTargetBytes,
+            reportedBytesDeleted = reportedBytesDeleted,
+            measuredStorageDeltaBytes = measuredStorageDelta,
             requiresUserConfirmationUris = deletionResult.requiresUserConfirmationUris,
             status = status,
             failedTargetNames = deletionResult.failedTargetNames,
@@ -220,7 +222,9 @@ class SocialMediaScanner @Inject constructor(
         if (SocialMediaSafetyFilter.isProtectedChatOrDatabase(relativePrefix, dirName)) return
         if (SocialMediaSafetyFilter.isWhitelisted(directory.uri.toString(), whitelistUris, relativePrefix)) return
 
-        val children = runCatching { directory.listFiles() }.getOrDefault(emptyArray())
+        val children = com.plong.core.common.coroutines.runCatchingCancellable {
+            directory.listFiles()
+        }.getOrDefault(emptyArray())
         for (child in children) {
             currentCoroutineContext().ensureActive()
             val childName = child.name ?: continue
@@ -298,7 +302,7 @@ class SocialMediaScanner @Inject constructor(
         val selection = "${MediaStore.MediaColumns.SIZE} > 0 AND $pathColumn LIKE ?"
         val selectionArgs = arrayOf(pattern)
 
-        runCatching {
+        com.plong.core.common.coroutines.runCatchingCancellable {
             context.contentResolver.query(
                 collectionUri,
                 projection,

@@ -74,24 +74,26 @@ class QuickCleanScanner @Inject constructor(
                     deletedItemsCount = 0,
                     skippedItemsCount = 0,
                     failedItemsCount = 0,
-                    reportedBytesFreed = 0L,
-                    statFsDeltaBytes = 0L,
-                    finalBytesFreed = 0L,
+                    estimatedTargetBytes = 0L,
+                    reportedBytesDeleted = 0L,
+                    measuredStorageDeltaBytes = 0L,
                     status = CleanupStatus.SUCCESS,
                 )
             }
 
-            // Phase 1D: Always re-fetch latest whitelist from DataStore right before execution (fail closed).
-            val latestWhitelist = runCatching {
+            val estimatedTargetBytes = items.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+
+            // Phase 1D + 3C: Always re-fetch latest whitelist right before execution without swallowing CancellationException.
+            val latestWhitelist = com.plong.core.common.coroutines.runCatchingCancellable {
                 preferencesDataSource.preferencesFlow.first().whitelistUris
             }.getOrElse {
                 return@withContext CleanupExecutionResult(
                     deletedItemsCount = 0,
                     skippedItemsCount = 0,
                     failedItemsCount = items.size,
-                    reportedBytesFreed = 0L,
-                    statFsDeltaBytes = 0L,
-                    finalBytesFreed = 0L,
+                    estimatedTargetBytes = estimatedTargetBytes,
+                    reportedBytesDeleted = 0L,
+                    measuredStorageDeltaBytes = 0L,
                     status = CleanupStatus.FAILED,
                 )
             }
@@ -160,43 +162,44 @@ class QuickCleanScanner @Inject constructor(
                 com.plong.engine.privilege.DeletionResult(0, 0, 0, 0L)
             }
 
-            var cacheFreedBytes = 0L
+            var ownCacheReportedBytes = 0L
+            var shizukuCacheDeltaBytes = 0L
             var manualHint = false
             var resolvedEngineMode = privilegeEngine.mode
             if (hasCacheItems || privilegeEngine.activeModeFlow.first() == PrivilegeMode.SHIZUKU) {
                 val trimResult = privilegeEngine.trimAppCaches()
-                cacheFreedBytes = trimResult.bytesFreed
+                if (trimResult.engineMode == PrivilegeMode.SHIZUKU) {
+                    shizukuCacheDeltaBytes = trimResult.bytesFreed
+                } else {
+                    ownCacheReportedBytes = trimResult.bytesFreed
+                }
                 manualHint = trimResult.requiresManualAppInfo
                 resolvedEngineMode = trimResult.engineMode
             }
 
             val afterAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
-            val statFsDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
-            val totalReported = deletionResult.reportedBytesDeleted + cacheFreedBytes
-            // Honest reporting: prefer true StatFs delta when observed, falling back to verified deleted file bytes.
-            val finalFreed = if (statFsDelta > 0L) statFsDelta else totalReported
+            val measuredStorageDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
+            // Phase 3A: Strictly keep reported deleted bytes separate from StatFs storage delta!
+            val reportedBytesDeleted = deletionResult.reportedBytesDeleted + ownCacheReportedBytes
             val totalSkipped = preFilteredSkippedCount + deletionResult.skippedCount
 
-            val totalDeletedCount = deletionResult.deletedCount + if (cacheFreedBytes > 0L) {
+            val totalDeletedCount = deletionResult.deletedCount + if (ownCacheReportedBytes > 0L || shizukuCacheDeltaBytes > 0L) {
                 safeItems.count { it.category == QuickCleanCategory.APP_CACHE }.coerceAtLeast(1)
             } else {
                 0
             }
 
-            val status = when {
-                deletionResult.requiresUserConfirmationUris.isNotEmpty() ->
-                    CleanupStatus.PARTIAL
-                deletionResult.failedCount > 0 && totalDeletedCount == 0 ->
-                    CleanupStatus.FAILED
-                deletionResult.failedCount > 0 ->
-                    CleanupStatus.PARTIAL
-                totalSkipped > 0 && totalDeletedCount > 0 ->
-                    CleanupStatus.PARTIAL
-                else -> CleanupStatus.SUCCESS
-            }
+            val status = com.plong.core.database.model.CleanupStatusResolver.resolve(
+                requestedCount = items.size,
+                deletedCount = totalDeletedCount,
+                skippedCount = totalSkipped,
+                failedCount = deletionResult.failedCount,
+                pendingConfirmationCount = deletionResult.requiresUserConfirmationUris.size,
+            )
 
             val now = System.currentTimeMillis()
-            if (totalDeletedCount > 0 || finalFreed > 0L) {
+            val historyBytes = if (reportedBytesDeleted > 0L) reportedBytesDeleted else shizukuCacheDeltaBytes
+            if (totalDeletedCount > 0 || historyBytes > 0L) {
                 cleanupHistoryDao.insert(
                     CleanupHistoryEntity(
                         category = CleanupCategory.QUICK_CLEAN,
@@ -206,9 +209,13 @@ class QuickCleanScanner @Inject constructor(
                             EngineType.STANDARD
                         },
                         itemsAffected = totalDeletedCount,
-                        bytesFreed = finalFreed,
+                        bytesFreed = historyBytes,
                         status = status,
-                        note = "Quick Clean selesai (${totalDeletedCount} item)",
+                        note = if (shizukuCacheDeltaBytes > 0L && reportedBytesDeleted == 0L) {
+                            "Quick Clean + trim cache sistem Shizuku (delta StatFs)"
+                        } else {
+                            "Quick Clean selesai ($totalDeletedCount item terverifikasi)"
+                        },
                         createdAt = now,
                         updatedAt = now,
                     ),
@@ -219,9 +226,10 @@ class QuickCleanScanner @Inject constructor(
                 deletedItemsCount = totalDeletedCount,
                 skippedItemsCount = totalSkipped,
                 failedItemsCount = deletionResult.failedCount,
-                reportedBytesFreed = totalReported,
-                statFsDeltaBytes = statFsDelta,
-                finalBytesFreed = finalFreed,
+                estimatedTargetBytes = estimatedTargetBytes,
+                reportedBytesDeleted = reportedBytesDeleted,
+                measuredStorageDeltaBytes = measuredStorageDelta,
+                cacheTrimDeltaBytes = shizukuCacheDeltaBytes,
                 requiresUserConfirmationUris = deletionResult.requiresUserConfirmationUris,
                 status = status,
                 manualAppInfoHint = manualHint,
@@ -229,6 +237,46 @@ class QuickCleanScanner @Inject constructor(
                 unsupportedNonMediaCount = deletionResult.unsupportedNonMediaCount,
             )
         }
+
+    /**
+     * Allows running `pm trim-caches` via Shizuku directly even when Quick Clean finds 0 junk files (AUDIT P2).
+     */
+    suspend fun trimSystemCachesViaShizuku(): CleanupExecutionResult = withContext(ioDispatcher) {
+        val beforeAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
+        val trimResult = privilegeEngine.trimAppCaches()
+        val afterAvailable = storageStatsHelper.getInternalStorageInfo().availableBytes
+        val measuredDelta = StorageStatsHelper.calculateFreedDelta(beforeAvailable, afterAvailable)
+        val ranShizuku = trimResult.engineMode == PrivilegeMode.SHIZUKU
+
+        val status = if (ranShizuku) CleanupStatus.SUCCESS else CleanupStatus.FAILED
+        val now = System.currentTimeMillis()
+        if (ranShizuku) {
+            cleanupHistoryDao.insert(
+                CleanupHistoryEntity(
+                    category = CleanupCategory.QUICK_CLEAN,
+                    engineUsed = EngineType.SHIZUKU,
+                    itemsAffected = 1,
+                    bytesFreed = trimResult.bytesFreed.coerceAtLeast(0L),
+                    status = status,
+                    note = "Trim cache sistem via Shizuku (delta StatFs terukur)",
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
+
+        CleanupExecutionResult(
+            deletedItemsCount = if (ranShizuku) 1 else 0,
+            skippedItemsCount = 0,
+            failedItemsCount = if (ranShizuku) 0 else 1,
+            estimatedTargetBytes = 0L,
+            reportedBytesDeleted = 0L,
+            measuredStorageDeltaBytes = measuredDelta,
+            cacheTrimDeltaBytes = if (ranShizuku) trimResult.bytesFreed else 0L,
+            status = status,
+            manualAppInfoHint = trimResult.requiresManualAppInfo,
+        )
+    }
 
     private suspend fun scanOwnCacheDir(
         rootDir: File,
@@ -289,7 +337,7 @@ class QuickCleanScanner @Inject constructor(
             "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.apk' OR " +
             "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '.thumbdata%')"
 
-        runCatching {
+        com.plong.core.common.coroutines.runCatchingCancellable {
             context.contentResolver.query(
                 collectionUri,
                 projection,

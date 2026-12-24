@@ -387,7 +387,7 @@ class DeletionSafetyGuard @Inject constructor(
         target: DeletionTarget,
         preloadedWhitelist: Set<String>? = null,
     ): GuardVerdict {
-        val latestWhitelist = preloadedWhitelist ?: runCatching {
+        val latestWhitelist = preloadedWhitelist ?: com.plong.core.common.coroutines.runCatchingCancellable {
             preferencesDataSource.preferencesFlow.first().whitelistUris
         }.getOrElse {
             // Fail closed if whitelist cannot be read!
