@@ -86,3 +86,44 @@ Multi-module **Clean Architecture + MVVM** with **Jetpack Compose**, **Material 
 :feature:deepclean   Deep Clean, quick filters, Analyzer/Treemap, Duplicates/Blur, Photo Compressor
 :feature:cooler      Battery temperature monitor, app usage & Force Stop controls
 :feature:settings    Onboarding, Theme, Permission Center, Trash/Quarantine, Whitelist, History, OEM Tips
+```
+
+---
+
+## Building Locally
+
+**Requirements:** JDK 17 (Temurin 17 recommended) and Android SDK Platform 35 (`compileSdk = 35`, `minSdk = 26`).
+
+```bash
+# Run unit tests
+./gradlew testDebugUnitTest --no-daemon
+
+# Run Android Lint across all 12 modules
+./gradlew lintDebug --no-daemon
+
+# Build Debug APK
+./gradlew assembleDebug --no-daemon
+
+# Build R8-shrunk Release APK
+./gradlew assembleRelease --no-daemon
+```
+
+> **Windows Note:** `4` symlink security tests inside `:engine:privilege` use `Files.createSymbolicLink` and require Windows Developer Mode / Administrator privilege locally; they pass out of the box on Linux CI (`.github/workflows/android-apk.yml`).
+
+---
+
+## Documentation & Audit Reports
+
+| Document | Purpose |
+| :--- | :--- |
+| [prd.md](prd.md) | Product Requirements Document (`FR-01` to `FR-28`, `NFR-01` to `NFR-08`, local Room v2 & DataStore schema) |
+| [AGENTS.md](AGENTS.md) | Engineering rules, permanent guardrails, and coding conventions |
+| [PROGRESS.md](PROGRESS.md) | Session-by-session development tracker |
+| [docs/QA_CHECKLIST.md](docs/QA_CHECKLIST.md) | Manual QA checklist for physical Android devices |
+| [docs/AUDIT_V1.md](docs/AUDIT_V1.md) | Initial v1 codebase audit |
+| [docs/reports/SECURITY_HARDENING_REPORT.md](docs/reports/SECURITY_HARDENING_REPORT.md) | v1.0 security hardening report (20 security test scenarios, R8 & manifest audit) |
+| [docs/reports/WAVE_2_1_REPORT.md](docs/reports/WAVE_2_1_REPORT.md) | Wave 2.1 report (`FR-23`–`FR-25`, Room v1→v2 Quarantine, Shizuku Android 16 fallback) |
+| [docs/reports/WAVE_2_2_REPORT.md](docs/reports/WAVE_2_2_REPORT.md) | Wave 2.2 report (`FR-26`–`FR-28`, Storage Analyzer Treemap, Duplicates/Blur, Offline Photo Compression) |
+| [docs/reports/PHASE_2_REPORT.md](docs/reports/PHASE_2_REPORT.md) | Security Hardening Phase 2 report |
+| [docs/reports/PHASE_3_REPORT.md](docs/reports/PHASE_3_REPORT.md) | Security Hardening Phase 3 report |
+
