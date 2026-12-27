@@ -1,7 +1,7 @@
 # PRD — Plong (Android Cache, Junk Cleaner & Thermal Monitor)
 
-> **Status:** Draft Final v1.0 (Single Source of Truth)\
-> **Terakhir diperbarui:** 23 Desember 2026\
+> **Status:** Wave 2.1 Aktif (Single Source of Truth)\
+> **Terakhir diperbarui:** 27 Desember 2026\
 > **Platform:** Android Native (`minSdk 26` / Android 8.0, `targetSdk 34/35` / Android 14–15)\
 > **Bahasa Produk:** Bahasa Indonesia (santai, relatable, menenangkan)\
 > **Aturan Dokumen:** Dokumen ini adalah acuan tunggal sebelum coding dimulai. Tidak ada kode aplikasi di dalam dokumen ini.
@@ -138,6 +138,9 @@
 | `FR-20` | Edge Cases | Menangani file yang sudah dihapus aplikasi lain saat proses pembersihan berlangsung (lewati tanpa crash, laporkan delta riil), menangani ruang kosong yang tidak berubah karena sistem OEM, serta membatalkan scan dengan bersih saat user menutup layar/tekan *Back*. | `P0` |
 | `FR-21` | Validasi Input | Ambang ukuran file besar dan filter pencarian di Deep Clean / Sosmed memvalidasi input kosong/karakter aneh dan memakai pencarian tahan-typo sederhana (*case-insensitive substring* + *debounce* `300ms`). | `P2` |
 | `FR-22` | Micro-Celebration & Undo | Menampilkan animasi *checkmark draw* + partikel halus (`360ms`) setelah pembersihan selesai, dan *snackbar Undo* pada aksi yang bisa dibatalkan (seperti hapus whitelist atau pemindahan sementara ke Trash internal jika diaktifkan). | `P2` |
+| `FR-23` | Onboarding & Pusat Izin (Wave 2.1) | Menyediakan alur `onboarding` 3 langkah ringkas (filosofi offline/anti-hapus-chat, Mode Standar vs Shizuku, ringkasan izin dasar + tombol Lewati/Mulai) yang tampil hanya saat `hasCompletedOnboarding == false`, serta layar `settings/permissions` (Pusat Izin) yang menyegarkan status real-time pada `ON_RESUME` untuk Izin Media (`MediaPermissionPolicy`), Akses Penggunaan (+ panduan *Restricted Settings* Android 13–15), SAF WA/Telegram, dan Shizuku. | `P1` |
+| `FR-24` | Tema Manual & Transisi Halus (Wave 2.1) | Menyediakan pilihan tema manual `SYSTEM | LIGHT | DARK` di Pengaturan yang tersimpan di DataStore (`themeMode`, default `"SYSTEM"`), dengan transisi warna halus (~260ms) yang otomatis mati saat `ANIMATOR_DURATION_SCALE == 0f` atau `API < 31` / perangkat low-RAM. | `P1` |
+| `FR-25` | Karantina Lokal & MediaStore Trash (Wave 2.1) | File lokal & dokumen SAF dapat dipindahkan ke Karantina Lokal (`filesDir/plong_quarantine/`) dengan validasi `DeletionSafetyGuard` & `WhitelistMatcher`, cek ruang kosong `StatFs` (`availableBytes > sizeBytes + 16 MB`), verifikasi ukuran salinan, rollback otomatis jika hapus asal gagal, `restore()` anti-bentrok nama `(1)/(2)`, auto-purge harian `WorkManager` 24 jam (anti-symlink/traversal), dan masa simpan `7 | 14 | 30` hari (default `7`). Media galeri publik pada Android 11+ (API 30+) memakai dialog resmi `MediaStore.createTrashRequest()` tanpa duplikasi ruang. Aksi hapus permanen & kosongkan karantina wajib `Hold-to-Confirm` (`1.2s`). | `P1` |
 
 ---
 
@@ -219,13 +222,16 @@ plong-android/
 ### Page / Screen Structure
 
 ```text
-/ (Bottom Navigation — Glass Bar, 4 tab inti)
+/ (Bottom Navigation — Glass Bar, tetap 4 tab inti)
+├── /onboarding         # Onboarding 3 langkah ringkas (hanya saat hasCompletedOnboarding == false)
 ├── /dashboard          # Beranda Bento Grid, status storage, suhu ringkas, Quick Clean ("Gas Sikat!")
-├── /sosmed             # Pembersih Media WhatsApp & Telegram (filter jenis & folder Sent)
-├── /deepclean          # Pembersihan Mendalam (File Besar, Folder Kosong, Residual Dasar)
+├── /sosmed             # Pembersih Media WhatsApp & Telegram (filter jenis, folder Sent, & opsi Karantina)
+├── /deepclean          # Pembersihan Mendalam (File Besar, Folder Kosong, Residual Dasar, & opsi Karantina)
 ├── /cooler             # Pendingin HP (Thermal Monitor & daftar aplikasi boros)
-└── /settings           # Pengaturan (dari ikon pojok atas di Dashboard)
+└── /settings           # Pengaturan (tema manual, pintasan izin/karantina, Shizuku, whitelist, riwayat, OEM)
     ├── /settings/shizuku     # Panduan & toggle Mode Shizuku
+    ├── /settings/permissions # Pusat Izin real-time (auto-refresh ON_RESUME)
+    ├── /settings/trash       # Karantina Lokal / Sampah Sementara (7/14/30 hari, Pulihkan, Hold-to-Confirm)
     ├── /settings/whitelist   # Kelola daftar folder/aplikasi yang dilindungi
     ├── /settings/history     # Riwayat pembersihan (dari Room)
     └── /settings/oem-tips    # Panduan khusus HyperOS/MIUI, XOS/HiOS, ColorOS
@@ -291,6 +297,19 @@ Referensi desain gerak diadaptasi dari playbook UI/UX ke API native Jetpack Comp
 * `isCharging`: `Boolean`
 * `recordedAt`: `Long` (epoch millis, **indexed**)
 
+*Entity: `quarantine_items` (Room v2 — `MIGRATION_1_2` eksplisit, tanpa `fallbackToDestructiveMigration()`)*
+
+* `id`: `Long` (Primary Key, auto-generate)
+* `quarantinedFileName`: `String` (UUID relatif di dalam `filesDir/plong_quarantine/`)
+* `originalDisplayName`: `String`
+* `originalPathOrUri`: `String`
+* `originalParentUri`: `String?`
+* `sourceType`: `Enum` (`LOCAL_FILE`, `SAF_DOCUMENT`)
+* `sizeBytes`: `Long`
+* `mimeType`: `String?`
+* `quarantinedAt`: `Long` (epoch millis, **indexed**)
+* `expiresAt`: `Long` (epoch millis, **indexed**)
+
 **DataStore (`plong_prefs`)**
 
 * `isShizukuEnabled`: `Boolean` (default: `false`)
@@ -300,6 +319,9 @@ Referensi desain gerak diadaptasi dari playbook UI/UX ke API native Jetpack Comp
 * `waSafTreeUri`: `String?` (URI persisten untuk folder WhatsApp)
 * `tgSafTreeUri`: `String?` (URI persisten untuk folder Telegram)
 * `hasSeenOemTips`: `Boolean` (default: `false`)
+* `hasCompletedOnboarding`: `Boolean` (default: `false`, Wave 2.1)
+* `themeMode`: `String` (default: `"SYSTEM"`, opsi: `"SYSTEM" | "LIGHT" | "DARK"`, Wave 2.1)
+* `trashRetentionDays`: `Int` (default: `7`, opsi: `7 | 14 | 30`, Wave 2.1)
 * `updatedAt`: `Long`
 
 *(Catatan: Tidak ada kontrak REST API/endpoint karena seluruh data 100% lokal di perangkat).*

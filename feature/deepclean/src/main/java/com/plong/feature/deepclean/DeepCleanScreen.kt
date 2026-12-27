@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,8 +101,58 @@ fun DeepCleanScreen(
         viewModel.onSystemDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
     }
 
+    val trashConfirmLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.onSystemTrashConfirmed(result.resultCode == Activity.RESULT_OK)
+    }
+
     var lastLaunchedRequestId by androidx.compose.runtime.saveable.rememberSaveable {
         androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+    var lastLaunchedTrashRequestId by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+
+    LaunchedEffect(state.pendingTrashRequestId, state.pendingTrashUris) {
+        if (
+            state.pendingTrashUris.isNotEmpty() &&
+            state.pendingTrashRequestId != lastLaunchedTrashRequestId
+        ) {
+            lastLaunchedTrashRequestId = state.pendingTrashRequestId
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                viewModel.onSystemTrashLaunchFailed(
+                    "Sampah Sistem Android (createTrashRequest) hanya tersedia di Android 11 ke atas.",
+                )
+            } else {
+                try {
+                    val pendingIntent = MediaStore.createTrashRequest(
+                        context.contentResolver,
+                        state.pendingTrashUris,
+                        true,
+                    )
+                    trashConfirmLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    viewModel.onSystemTrashLaunchFailed(
+                        "Dialog Sampah Sistem tidak tersedia di perangkat ini.",
+                    )
+                } catch (_: SecurityException) {
+                    viewModel.onSystemTrashLaunchFailed(
+                        "Izin sistem ditolak saat meminta pemindahan ke Sampah Sistem.",
+                    )
+                } catch (_: IllegalArgumentException) {
+                    viewModel.onSystemTrashLaunchFailed(
+                        "Sebagian file non-media tidak didukung Sampah Sistem MediaStore.",
+                    )
+                } catch (_: Exception) {
+                    viewModel.onSystemTrashLaunchFailed(
+                        "Gagal membuka dialog Sampah Sistem Android.",
+                    )
+                }
+            }
+        }
     }
 
     LaunchedEffect(state.pendingConfirmationRequestId, state.pendingConfirmationUris) {
@@ -431,6 +482,21 @@ fun DeepCleanScreen(
                     SafetyReassuranceBadge(
                         text = "${state.selectedIds.size} item dipilih (${ByteSizeFormatter.format(state.selectedBytes)}) • Hapus manual penuh kendali",
                     )
+                    Text(
+                        text = "Foto & video galeri masuk ke Sampah Sistem Android (30 hari), file lainnya tersimpan di Karantina Plong.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.activeCategory == DeepCleanCategory.LARGE_FILE) {
+                        OutlinedButton(
+                            onClick = viewModel::moveSelectedToQuarantine,
+                            enabled = !state.isCleaning,
+                            shape = LiquidGlassPillShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Pindah ke Karantina")
+                        }
+                    }
                     HoldToConfirmButton(
                         label = "Tahan 1,2 dtk untuk Hapus Permanen",
                         holdingLabel = "Tahan terus sampai penuh...",

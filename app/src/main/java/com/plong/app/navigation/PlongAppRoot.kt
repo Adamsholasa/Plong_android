@@ -65,6 +65,7 @@ import com.plong.feature.settings.OnboardingScreen
 import com.plong.feature.settings.PermissionsScreen
 import com.plong.feature.settings.SettingsScreen
 import com.plong.feature.settings.ShizukuGuideScreen
+import com.plong.feature.settings.TrashScreen
 import com.plong.feature.settings.WhitelistScreen
 import com.plong.feature.sosmed.SosmedScreen
 
@@ -77,6 +78,7 @@ object PlongRoutes {
     const val SETTINGS = "settings"
     const val SETTINGS_SHIZUKU = "settings/shizuku"
     const val SETTINGS_PERMISSIONS = "settings/permissions"
+    const val SETTINGS_TRASH = "settings/trash"
     const val SETTINGS_WHITELIST = "settings/whitelist"
     const val SETTINGS_HISTORY = "settings/history"
     const val SETTINGS_OEM_TIPS = "settings/oem-tips"
@@ -200,9 +202,15 @@ fun PlongAppRoot(
                         onBack = { navController.popBackStack() },
                         onOpenShizukuGuide = { navController.navigate(PlongRoutes.SETTINGS_SHIZUKU) },
                         onOpenPermissions = { navController.navigate(PlongRoutes.SETTINGS_PERMISSIONS) },
+                        onOpenTrash = { navController.navigate(PlongRoutes.SETTINGS_TRASH) },
                         onOpenWhitelist = { navController.navigate(PlongRoutes.SETTINGS_WHITELIST) },
                         onOpenHistory = { navController.navigate(PlongRoutes.SETTINGS_HISTORY) },
                         onOpenOemTips = { navController.navigate(PlongRoutes.SETTINGS_OEM_TIPS) },
+                    )
+                }
+                composable(PlongRoutes.SETTINGS_TRASH) {
+                    TrashScreen(
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(PlongRoutes.SETTINGS_PERMISSIONS) {

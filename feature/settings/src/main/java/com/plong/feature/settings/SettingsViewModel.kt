@@ -13,6 +13,7 @@ import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.privilege.PrivilegeMode
 import com.plong.engine.privilege.shizuku.ShizukuAvailability
 import com.plong.engine.privilege.shizuku.ShizukuController
+import com.plong.engine.scanner.quarantine.QuarantineRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,9 @@ data class SettingsUiState(
     val activeEngineMode: PrivilegeMode = PrivilegeMode.STANDARD,
     val themeMode: PlongThemeMode = PlongThemeMode.SYSTEM,
     val whitelistCount: Int = 0,
+    val quarantineCount: Int = 0,
+    val quarantineTotalBytes: Long = 0L,
+    val trashRetentionDays: Int = 7,
     val totalBytesFreed: Long = 0L,
     val detectedOem: OemType = OemDetector.detectCurrent(),
     val showShizukuGuideDialog: Boolean = false,
@@ -45,6 +49,7 @@ class SettingsViewModel @Inject constructor(
     private val shizukuController: ShizukuController,
     private val privilegeEngine: PrivilegeEngine,
     private val cleanupHistoryDao: CleanupHistoryDao,
+    private val quarantineRepository: QuarantineRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -55,20 +60,27 @@ class SettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             combine(
-                preferencesDataSource.preferencesFlow,
-                shizukuController.availability,
-                privilegeEngine.activeModeFlow,
-                cleanupHistoryDao.observeTotalBytesFreed(),
-            ) { prefs, shizukuStatus, engineMode, totalFreed ->
-                SettingsCombinedSnapshot(
-                    isShizukuEnabled = prefs.isShizukuEnabled,
-                    themeMode = PlongThemeMode.fromPreferenceValue(prefs.themeMode),
-                    whitelistCount = prefs.whitelistUris.size + prefs.whitelistPackages.size,
-                    shizukuAvailability = shizukuStatus,
-                    activeEngineMode = engineMode,
-                    totalBytesFreed = totalFreed,
-                )
-            }.collect { snap ->
+                combine(
+                    preferencesDataSource.preferencesFlow,
+                    shizukuController.availability,
+                    privilegeEngine.activeModeFlow,
+                    cleanupHistoryDao.observeTotalBytesFreed(),
+                ) { prefs, shizukuStatus, engineMode, totalFreed ->
+                    SettingsCombinedSnapshot(
+                        isShizukuEnabled = prefs.isShizukuEnabled,
+                        themeMode = PlongThemeMode.fromPreferenceValue(prefs.themeMode),
+                        whitelistCount = prefs.whitelistUris.size + prefs.whitelistPackages.size,
+                        trashRetentionDays = prefs.trashRetentionDays,
+                        shizukuAvailability = shizukuStatus,
+                        activeEngineMode = engineMode,
+                        totalBytesFreed = totalFreed,
+                    )
+                },
+                quarantineRepository.observeCount(),
+                quarantineRepository.observeTotalSizeBytes(),
+            ) { snap, qCount, qBytes ->
+                Triple(snap, qCount, qBytes)
+            }.collect { (snap, qCount, qBytes) ->
                 _uiState.update { state ->
                     state.copy(
                         isShizukuToggleEnabled = snap.isShizukuEnabled,
@@ -76,6 +88,9 @@ class SettingsViewModel @Inject constructor(
                         shizukuAvailability = snap.shizukuAvailability,
                         activeEngineMode = snap.activeEngineMode,
                         whitelistCount = snap.whitelistCount,
+                        trashRetentionDays = snap.trashRetentionDays,
+                        quarantineCount = qCount,
+                        quarantineTotalBytes = qBytes,
                         totalBytesFreed = snap.totalBytesFreed,
                     )
                 }
@@ -220,6 +235,7 @@ class SettingsViewModel @Inject constructor(
         val isShizukuEnabled: Boolean,
         val themeMode: PlongThemeMode,
         val whitelistCount: Int,
+        val trashRetentionDays: Int,
         val shizukuAvailability: ShizukuAvailability,
         val activeEngineMode: PrivilegeMode,
         val totalBytesFreed: Long,

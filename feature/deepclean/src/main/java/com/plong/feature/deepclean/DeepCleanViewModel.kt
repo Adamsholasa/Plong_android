@@ -12,9 +12,13 @@ import com.plong.core.common.safety.DeleteOperationState
 import com.plong.core.common.safety.DeleteOperationStateResolver
 import com.plong.core.datastore.PlongPreferences
 import com.plong.core.datastore.PlongPreferencesDataSource
+import com.plong.engine.privilege.DeletionTarget
+import com.plong.engine.privilege.safety.MediaStoreUriClassifier
 import com.plong.engine.scanner.deep.DeepCleanScanner
 import com.plong.engine.scanner.model.DeepCleanCategory
 import com.plong.engine.scanner.model.DeepCleanItem
+import com.plong.engine.scanner.quarantine.QuarantineMoveResult
+import com.plong.engine.scanner.quarantine.QuarantineRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -59,6 +63,8 @@ data class DeepCleanUiState(
     val errorShakeTrigger: Int = 0,
     val pendingConfirmationUris: List<Uri> = emptyList(),
     val pendingConfirmationRequestId: Long = 0L,
+    val pendingTrashUris: List<Uri> = emptyList(),
+    val pendingTrashRequestId: Long = 0L,
 ) {
     val visibleItems: List<DeepCleanItem>
         get() {
@@ -87,6 +93,7 @@ class DeepCleanViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesDataSource: PlongPreferencesDataSource,
     private val deepCleanScanner: DeepCleanScanner,
+    private val quarantineRepository: QuarantineRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -249,6 +256,208 @@ class DeepCleanViewModel @Inject constructor(
                 } else {
                     state.selectedIds + visibleIds
                 },
+            )
+        }
+    }
+
+    /**
+     * Moves local/SAF files to Quarantine (`filesDir/plong_quarantine/`) and sends public
+     * MediaStore media (Images/Video/Audio) to Android 11+ system Trash via
+     * `MediaStore.createTrashRequest()` without duplicating storage (FR-25).
+     */
+    fun moveSelectedToQuarantine() {
+        val state = _uiState.value
+        val targets = state.allItems.filter { it.id in state.selectedIds }
+        if (targets.isEmpty() || state.isCleaning) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCleaning = true,
+                    deleteOperationState = DeleteOperationState.PROCESSING,
+                    errorMessage = null,
+                    resultMessage = null,
+                    pendingTrashUris = emptyList(),
+                )
+            }
+
+            var movedCount = 0
+            var blockedCount = 0
+            var spaceErrorCount = 0
+            var skippedFolderCount = 0
+            var failedCount = 0
+            val trashUris = mutableListOf<Uri>()
+            var lastReason: String? = null
+
+            for (item in targets) {
+                if (item.category == DeepCleanCategory.EMPTY_FOLDER || item.category == DeepCleanCategory.RESIDUAL) {
+                    skippedFolderCount++
+                    lastReason = "Folder kosong/residual tidak bisa dikarantina; gunakan Hapus Permanen."
+                    continue
+                }
+
+                val filePath = item.filePath
+                val uriStr = item.uriString
+                if (!filePath.isNullOrBlank()) {
+                    val moveResult = quarantineRepository.moveToQuarantine(
+                        target = DeletionTarget.FileTarget(
+                            absolutePath = filePath,
+                            expectedBytes = item.sizeBytes,
+                            expectedName = item.name,
+                            expectedLastModifiedMs = item.lastModifiedEpochMs,
+                            displayPath = item.displayPath,
+                        ),
+                        mimeType = item.mimeType,
+                    )
+                    when (moveResult) {
+                        is QuarantineMoveResult.Success -> movedCount++
+                        is QuarantineMoveResult.BlockedBySafety -> {
+                            blockedCount++
+                            lastReason = moveResult.reason
+                        }
+                        is QuarantineMoveResult.InsufficientSpace -> {
+                            spaceErrorCount++
+                            lastReason = "Ruang kosong tidak cukup (perlu +16 MB cadangan aman)."
+                        }
+                        is QuarantineMoveResult.CopyVerificationFailed -> {
+                            failedCount++
+                            lastReason = moveResult.reason
+                        }
+                        is QuarantineMoveResult.SourceDeleteFailedRolledBack -> {
+                            failedCount++
+                            lastReason = moveResult.reason
+                        }
+                        is QuarantineMoveResult.Failed -> {
+                            failedCount++
+                            lastReason = moveResult.reason
+                        }
+                    }
+                } else if (!uriStr.isNullOrBlank()) {
+                    val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: continue
+                    val kind = MediaStoreUriClassifier.classify(
+                        uriString = uriStr,
+                        isSafDocument = item.isSafDocument,
+                        mimeType = item.mimeType,
+                        fileName = item.name,
+                    )
+                    if (kind == MediaStoreUriClassifier.UriKind.SAF_DOCUMENT) {
+                        val moveResult = quarantineRepository.moveToQuarantine(
+                            target = DeletionTarget.UriTarget(
+                                uri = uri,
+                                expectedBytes = item.sizeBytes,
+                                isSafDocument = true,
+                                expectedName = item.name,
+                                expectedLastModifiedMs = item.lastModifiedEpochMs,
+                                displayPath = item.displayPath,
+                                mimeType = item.mimeType,
+                            ),
+                            mimeType = item.mimeType,
+                        )
+                        when (moveResult) {
+                            is QuarantineMoveResult.Success -> movedCount++
+                            is QuarantineMoveResult.BlockedBySafety -> {
+                                blockedCount++
+                                lastReason = moveResult.reason
+                            }
+                            is QuarantineMoveResult.InsufficientSpace -> {
+                                spaceErrorCount++
+                                lastReason = "Ruang kosong tidak cukup (perlu +16 MB cadangan aman)."
+                            }
+                            is QuarantineMoveResult.CopyVerificationFailed -> {
+                                failedCount++
+                                lastReason = moveResult.reason
+                            }
+                            is QuarantineMoveResult.SourceDeleteFailedRolledBack -> {
+                                failedCount++
+                                lastReason = moveResult.reason
+                            }
+                            is QuarantineMoveResult.Failed -> {
+                                failedCount++
+                                lastReason = moveResult.reason
+                            }
+                        }
+                    } else if (MediaStoreUriClassifier.supportsCreateDeleteRequest(kind)) {
+                        val canonical = MediaStoreUriClassifier
+                            .toCanonicalMediaDeleteUriString(uriStr, kind)
+                            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                            ?: uri
+                        trashUris.add(canonical)
+                    } else {
+                        failedCount++
+                        lastReason = "File non-media membutuhkan akses folder SAF atau manajer file."
+                    }
+                }
+            }
+
+            val summary = buildString {
+                if (movedCount > 0) append("$movedCount file dipindahkan ke Karantina Plong. ")
+                if (trashUris.isNotEmpty()) {
+                    append("Menunggu konfirmasi Sampah Sistem Android (${trashUris.size} foto/video galeri, otomatis terhapus 30 hari).")
+                }
+            }.trim().ifEmpty { null }
+
+            val err = if (blockedCount > 0 || spaceErrorCount > 0 || skippedFolderCount > 0 || failedCount > 0) {
+                buildString {
+                    if (spaceErrorCount > 0) append("$spaceErrorCount file batal (ruang kosong kurang, perlu +16 MB cadangan). ")
+                    if (blockedCount > 0) append("$blockedCount item diblokir aturan keamanan. ")
+                    if (skippedFolderCount > 0) append("$skippedFolderCount folder dilewati. ")
+                    if (failedCount > 0) append("$failedCount item gagal dipindahkan. ")
+                    if (lastReason != null) append(lastReason)
+                }.trim()
+            } else {
+                null
+            }
+
+            _uiState.update {
+                it.copy(
+                    isCleaning = false,
+                    deleteOperationState = if (trashUris.isNotEmpty()) {
+                        DeleteOperationState.AWAITING_CONFIRMATION
+                    } else if (movedCount > 0) {
+                        DeleteOperationState.SUCCESS
+                    } else {
+                        DeleteOperationState.FAILED
+                    },
+                    resultMessage = summary,
+                    errorMessage = err,
+                    errorShakeTrigger = if (err != null) it.errorShakeTrigger + 1 else it.errorShakeTrigger,
+                    pendingTrashUris = trashUris.distinct(),
+                    pendingTrashRequestId = if (trashUris.isNotEmpty()) System.currentTimeMillis() else it.pendingTrashRequestId,
+                    selectedIds = emptySet(),
+                )
+            }
+            if (movedCount > 0 && trashUris.isEmpty()) {
+                scan(isRefresh = true)
+            }
+        }
+    }
+
+    fun onSystemTrashConfirmed(confirmed: Boolean) {
+        val count = _uiState.value.pendingTrashUris.size
+        _uiState.update {
+            it.copy(
+                pendingTrashUris = emptyList(),
+                deleteOperationState = if (confirmed) DeleteOperationState.SUCCESS else DeleteOperationState.CANCELLED,
+                resultMessage = if (confirmed) {
+                    "$count media galeri dipindahkan ke Sampah Sistem Android (otomatis terhapus 30 hari)."
+                } else {
+                    "Pemindahan ke Sampah Sistem dibatalkan. Tidak ada media yang berubah."
+                },
+                errorMessage = null,
+            )
+        }
+        if (confirmed) {
+            scan(isRefresh = true)
+        }
+    }
+
+    fun onSystemTrashLaunchFailed(reason: String) {
+        _uiState.update {
+            it.copy(
+                pendingTrashUris = emptyList(),
+                deleteOperationState = DeleteOperationState.FAILED,
+                errorMessage = reason,
+                errorShakeTrigger = it.errorShakeTrigger + 1,
             )
         }
     }

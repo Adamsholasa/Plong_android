@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -70,6 +71,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenShizukuGuide: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenTrash: () -> Unit,
     onOpenWhitelist: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenOemTips: () -> Unit,
@@ -188,6 +190,21 @@ fun SettingsScreen(
                     title = "Pusat Izin",
                     subtitle = "Cek status izin media, akses penggunaan, SAF sosmed & Shizuku",
                     onClick = onOpenPermissions,
+                )
+            }
+
+            // 1d. Local Quarantine / Temporary Trash Shortcut (FR-25)
+            item(key = "nav_trash") {
+                val trashSubtitle = if (state.quarantineCount == 0) {
+                    "Kosong • Auto-hapus tiap ${state.trashRetentionDays} hari"
+                } else {
+                    "${state.quarantineCount} item (${ByteSizeFormatter.format(state.quarantineTotalBytes)}) • Auto-hapus ${state.trashRetentionDays} hari"
+                }
+                SettingsMenuCard(
+                    icon = Icons.Rounded.DeleteOutline,
+                    title = "Karantina / Sampah Sementara",
+                    subtitle = trashSubtitle,
+                    onClick = onOpenTrash,
                 )
             }
 
