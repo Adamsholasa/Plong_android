@@ -135,20 +135,38 @@ object SafeRecursiveDirectoryDeleter {
         val state = MutableState()
 
         val rootSafeToDelete = if (target.allowRecursiveDirectory) {
-            walkAndDeleteDirectory(
+            // Deterministic pre-scan pass: inspect entire subtree for protected databases, backups,
+            // symlinks, or whitelisted items BEFORE deleting even a single file (NTFS & ext4 safe).
+            val preScanBlockReason = preScanDirectorySafety(
                 dir = rootFile,
-                expectedParentCanonicalPath = expectedParentCanonical,
-                rootFile = rootFile,
-                rootExpectedParentCanonicalPath = expectedParentCanonical,
                 initialRootCanonical = initialRootCanonical,
                 effectiveRoots = effectiveRoots,
                 latestWhitelist = latestWhitelist,
                 isAppPackageProtectedOrActive = isAppPackageProtectedOrActive,
-                fileDeleter = fileDeleter,
-                onBeforeChildProcess = onBeforeChildProcess,
                 depth = 0,
-                state = state,
             )
+            if (preScanBlockReason != null) {
+                state.blockedBySafetyCount++
+                state.skippedCount++
+                state.aborted = true
+                state.abortReason = preScanBlockReason
+                false
+            } else {
+                walkAndDeleteDirectory(
+                    dir = rootFile,
+                    expectedParentCanonicalPath = expectedParentCanonical,
+                    rootFile = rootFile,
+                    rootExpectedParentCanonicalPath = expectedParentCanonical,
+                    initialRootCanonical = initialRootCanonical,
+                    effectiveRoots = effectiveRoots,
+                    latestWhitelist = latestWhitelist,
+                    isAppPackageProtectedOrActive = isAppPackageProtectedOrActive,
+                    fileDeleter = fileDeleter,
+                    onBeforeChildProcess = onBeforeChildProcess,
+                    depth = 0,
+                    state = state,
+                )
+            }
         } else {
             // Non-recursive mode: only remove if verified strictly empty.
             val children = rootFile.listFiles()
@@ -206,6 +224,79 @@ object SafeRecursiveDirectoryDeleter {
             abortedDueToSafety = state.aborted,
             abortReason = state.abortReason,
         )
+    }
+
+    private fun preScanDirectorySafety(
+        dir: File,
+        initialRootCanonical: File,
+        effectiveRoots: List<File>,
+        latestWhitelist: Set<String>,
+        isAppPackageProtectedOrActive: (String) -> Boolean,
+        depth: Int,
+    ): String? {
+        if (depth > MAX_RECURSION_DEPTH) return "Kedalaman direktori melebihi batas aman"
+        val dirPath = dir.toPath()
+        if (Files.isSymbolicLink(dirPath)) return "Subdirektori adalah symbolic link"
+        val dirCanonical = runCatching { dir.canonicalFile }.getOrNull()
+            ?: return "Canonical path subdirektori tidak dapat diverifikasi"
+
+        val inAllowedRoot = effectiveRoots.any { root ->
+            FileTargetSafetyValidator.isWithinRootBoundary(dirCanonical.path, root.path)
+        }
+        val inTargetTree = dirCanonical.path == initialRootCanonical.path ||
+            FileTargetSafetyValidator.isWithinRootBoundary(dirCanonical.path, initialRootCanonical.path)
+        if (!inAllowedRoot || !inTargetTree) return "Subdirektori keluar dari batas root yang diizinkan"
+
+        if (
+            ChatDatabaseSafetyPolicy.isProtectedDirectoryName(dir.name) ||
+            ChatDatabaseSafetyPolicy.isProtectedChatOrDatabase(dirCanonical.path, dir.name)
+        ) {
+            return "Direktori berisi database/backup chat terlindungi"
+        }
+        if (WhitelistMatcher.isWhitelisted(dirCanonical.path, latestWhitelist)) {
+            return "Direktori termasuk dalam Whitelist"
+        }
+
+        val children = dir.listFiles() ?: return "Isi direktori tidak dapat dibaca untuk verifikasi keamanan"
+        for (child in children) {
+            val childPath = child.toPath()
+            if (!Files.exists(childPath, LinkOption.NOFOLLOW_LINKS)) continue
+            if (Files.isSymbolicLink(childPath)) return "Folder berisi symbolic link terlindungi"
+
+            val childTarget = DeletionTarget.FileTarget(
+                absolutePath = child.absolutePath,
+                expectedBytes = 0L,
+                expectedName = child.name,
+                expectedParentPath = dirCanonical.path,
+                allowedRootPath = initialRootCanonical.path,
+                allowRecursiveDirectory = true,
+            )
+            when (
+                val verdict = FileTargetSafetyValidator.validateFileTarget(
+                    target = childTarget,
+                    allowedRoots = listOf(initialRootCanonical),
+                    latestWhitelist = latestWhitelist,
+                    isAppPackageProtectedOrActive = isAppPackageProtectedOrActive,
+                )
+            ) {
+                is GuardVerdict.Blocked -> return verdict.detail
+                is GuardVerdict.Missing -> continue
+                is GuardVerdict.Allowed -> Unit
+            }
+
+            if (Files.isDirectory(childPath, LinkOption.NOFOLLOW_LINKS)) {
+                val subReason = preScanDirectorySafety(
+                    dir = child,
+                    initialRootCanonical = initialRootCanonical,
+                    effectiveRoots = effectiveRoots,
+                    latestWhitelist = latestWhitelist,
+                    isAppPackageProtectedOrActive = isAppPackageProtectedOrActive,
+                    depth = depth + 1,
+                )
+                if (subReason != null) return subReason
+            }
+        }
+        return null
     }
 
     private fun walkAndDeleteDirectory(

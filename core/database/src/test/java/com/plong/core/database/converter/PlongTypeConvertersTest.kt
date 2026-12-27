@@ -4,6 +4,7 @@ import com.plong.core.database.model.CleanupCategory
 import com.plong.core.database.model.CleanupStatus
 import com.plong.core.database.model.EngineType
 import com.plong.core.database.model.ForceStopHistoryStatusMapper
+import com.plong.core.database.model.QuarantineSourceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -22,6 +23,12 @@ class PlongTypeConvertersTest {
         }
         CleanupStatus.entries.forEach { status ->
             assertEquals(status, converters.toCleanupStatus(converters.fromCleanupStatus(status)))
+        }
+        QuarantineSourceType.entries.forEach { sourceType ->
+            assertEquals(
+                sourceType,
+                converters.toQuarantineSourceType(converters.fromQuarantineSourceType(sourceType)),
+            )
         }
     }
 
@@ -47,6 +54,7 @@ class PlongTypeConvertersTest {
         assertEquals(CleanupCategory.QUICK_CLEAN, converters.toCleanupCategory("INVALID_CAT"))
         assertEquals(EngineType.STANDARD, converters.toEngineType("INVALID_ENGINE"))
         assertEquals(CleanupStatus.FAILED, converters.toCleanupStatus("INVALID_STATUS"))
+        assertEquals(QuarantineSourceType.LOCAL_FILE, converters.toQuarantineSourceType("INVALID_SRC"))
     }
 
     @Test

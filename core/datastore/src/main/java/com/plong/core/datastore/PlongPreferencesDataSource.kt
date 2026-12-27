@@ -50,6 +50,14 @@ class PlongPreferencesDataSource @Inject constructor(
                 PlongPreferences.DEFAULT_THEME_MODE
             }
 
+            val rawRetention = prefs[Keys.TRASH_RETENTION_DAYS]
+                ?: PlongPreferences.DEFAULT_TRASH_RETENTION_DAYS
+            val normalizedRetention = if (rawRetention in PlongPreferences.ALLOWED_TRASH_RETENTION_DAYS) {
+                rawRetention
+            } else {
+                PlongPreferences.DEFAULT_TRASH_RETENTION_DAYS
+            }
+
             PlongPreferences(
                 isShizukuEnabled = prefs[Keys.IS_SHIZUKU_ENABLED]
                     ?: PlongPreferences.DEFAULT_SHIZUKU_ENABLED,
@@ -63,6 +71,7 @@ class PlongPreferencesDataSource @Inject constructor(
                 hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING]
                     ?: PlongPreferences.DEFAULT_HAS_COMPLETED_ONBOARDING,
                 themeMode = normalizedThemeMode,
+                trashRetentionDays = normalizedRetention,
                 updatedAt = prefs[Keys.UPDATED_AT] ?: 0L,
             )
         }
@@ -158,6 +167,15 @@ class PlongPreferencesDataSource @Inject constructor(
         }
     }
 
+    suspend fun setTrashRetentionDays(days: Int) {
+        require(days in PlongPreferences.ALLOWED_TRASH_RETENTION_DAYS) {
+            "trashRetentionDays must be one of ${PlongPreferences.ALLOWED_TRASH_RETENTION_DAYS}, got $days"
+        }
+        update { prefs ->
+            prefs[Keys.TRASH_RETENTION_DAYS] = days
+        }
+    }
+
     private suspend fun update(transform: (MutablePreferences) -> Unit) {
         dataStore.edit { prefs ->
             transform(prefs)
@@ -175,6 +193,7 @@ class PlongPreferencesDataSource @Inject constructor(
         val HAS_SEEN_OEM_TIPS = booleanPreferencesKey("hasSeenOemTips")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("hasCompletedOnboarding")
         val THEME_MODE = stringPreferencesKey("themeMode")
+        val TRASH_RETENTION_DAYS = intPreferencesKey("trashRetentionDays")
         val UPDATED_AT = longPreferencesKey("updatedAt")
     }
 

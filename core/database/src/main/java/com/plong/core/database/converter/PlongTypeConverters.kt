@@ -4,6 +4,7 @@ import androidx.room.TypeConverter
 import com.plong.core.database.model.CleanupCategory
 import com.plong.core.database.model.CleanupStatus
 import com.plong.core.database.model.EngineType
+import com.plong.core.database.model.QuarantineSourceType
 
 class PlongTypeConverters {
 
@@ -27,4 +28,12 @@ class PlongTypeConverters {
     @TypeConverter
     fun toCleanupStatus(value: String): CleanupStatus =
         CleanupStatus.entries.firstOrNull { it.name == value } ?: CleanupStatus.FAILED
+
+    @TypeConverter
+    fun fromQuarantineSourceType(value: QuarantineSourceType): String = value.name
+
+    @TypeConverter
+    fun toQuarantineSourceType(value: String): QuarantineSourceType =
+        QuarantineSourceType.entries.firstOrNull { it.name == value }
+            ?: QuarantineSourceType.LOCAL_FILE
 }

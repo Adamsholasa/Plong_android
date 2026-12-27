@@ -34,6 +34,7 @@ class PlongPreferencesDataSourceTest {
         assertFalse(prefs.hasSeenOemTips)
         assertFalse(prefs.hasCompletedOnboarding)
         assertEquals(PlongPreferences.THEME_SYSTEM, prefs.themeMode)
+        assertEquals(7, prefs.trashRetentionDays)
         assertEquals(0L, prefs.updatedAt)
     }
 
@@ -50,6 +51,7 @@ class PlongPreferencesDataSourceTest {
         dataSource.setHasSeenOemTips(true)
         dataSource.setHasCompletedOnboarding(true)
         dataSource.setThemeMode("dark")
+        dataSource.setTrashRetentionDays(14)
 
         val prefs = dataSource.preferencesFlow.first()
         assertTrue(prefs.isShizukuEnabled)
@@ -61,6 +63,7 @@ class PlongPreferencesDataSourceTest {
         assertTrue(prefs.hasSeenOemTips)
         assertTrue(prefs.hasCompletedOnboarding)
         assertEquals(PlongPreferences.THEME_DARK, prefs.themeMode)
+        assertEquals(14, prefs.trashRetentionDays)
         assertTrue(prefs.updatedAt > 0L)
     }
 
@@ -74,6 +77,12 @@ class PlongPreferencesDataSourceTest {
     fun setThemeMode_rejectsInvalidOption() = runTest {
         val dataSource = createDataSource(this)
         dataSource.setThemeMode("SEPIA")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun setTrashRetentionDays_rejectsInvalidOption() = runTest {
+        val dataSource = createDataSource(this)
+        dataSource.setTrashRetentionDays(3)
     }
 
     private fun createDataSource(scope: TestScope): PlongPreferencesDataSource {

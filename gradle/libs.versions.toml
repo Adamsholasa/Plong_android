@@ -15,6 +15,7 @@ room = "2.6.1"
 datastore = "1.1.1"
 coroutines = "1.9.0"
 shizuku = "13.1.5"
+work = "2.10.0"
 junit = "4.13.2"
 
 [libraries]
@@ -55,6 +56,8 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
