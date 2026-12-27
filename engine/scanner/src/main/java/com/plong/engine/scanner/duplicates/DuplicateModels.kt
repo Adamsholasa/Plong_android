@@ -7,6 +7,14 @@ enum class DuplicateGroupKind {
     SIMILAR,
 }
 
+enum class VisualScanScope(
+    val label: String,
+    val maxPhotos: Int?,
+) {
+    RECENT_300("300 foto terbaru", 300),
+    ALL("Semua foto", null),
+}
+
 data class DuplicateCandidateItem(
     val id: String,
     val name: String,
@@ -37,6 +45,10 @@ data class DuplicateScanProgress(
     val stageLabel: String,
     val processedCount: Int,
     val totalCount: Int,
+    val foundExactGroupsCount: Int = 0,
+    val foundSimilarGroupsCount: Int = 0,
+    val foundBlurryCount: Int = 0,
+    val totalAvailablePhotos: Int = 0,
 )
 
 data class DuplicateScanResult(

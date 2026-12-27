@@ -152,6 +152,7 @@ private fun animateExtendedColors(target: PlongExtendedColors): PlongExtendedCol
         auroraAccentMint = animateThemeColor(target.auroraAccentMint, "theme_auroraAccentMint"),
         glassSurface = animateThemeColor(target.glassSurface, "theme_glassSurface"),
         glassSurfaceFallback = animateThemeColor(target.glassSurfaceFallback, "theme_glassSurfaceFallback"),
+        glassNavBarSurface = animateThemeColor(target.glassNavBarSurface, "theme_glassNavBarSurface"),
         glassSpecularStart = animateThemeColor(target.glassSpecularStart, "theme_glassSpecularStart"),
         glassSpecularEnd = animateThemeColor(target.glassSpecularEnd, "theme_glassSpecularEnd"),
         thermalNormal = animateThemeColor(target.thermalNormal, "theme_thermalNormal"),

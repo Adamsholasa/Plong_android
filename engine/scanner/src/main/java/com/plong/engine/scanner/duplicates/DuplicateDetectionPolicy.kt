@@ -215,8 +215,10 @@ object DuplicateDetectionPolicy {
     fun sortOriginalFirst(items: List<DuplicateCandidateItem>): List<DuplicateCandidateItem> =
         items.sortedWith(
             compareByDescending<DuplicateCandidateItem> { it.width.toLong() * it.height.toLong() }
-                .thenBy { it.lastModifiedEpochMs }
-                .thenBy { it.name },
+                .thenBy { it.lastModifiedEpochMs.takeIf { ts -> ts > 0L } ?: Long.MAX_VALUE }
+                .thenBy { it.displayPath.length }
+                .thenBy { it.displayPath }
+                .thenBy { it.id },
         )
 
     private fun ByteArray.toHexString(): String {

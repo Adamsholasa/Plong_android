@@ -33,6 +33,7 @@ import com.plong.core.designsystem.theme.PlongTheme
  */
 enum class LiquidGlassTier {
     HERO,
+    NAV_BAR,
     CARD,
     ROW,
 }
@@ -163,6 +164,12 @@ fun LiquidGlassSurface(
             ),
     ) {
         val backdropModifier = when {
+            tier == LiquidGlassTier.NAV_BAR -> {
+                Modifier
+                    .matchParentSize()
+                    .background(colors.glassNavBarSurface)
+            }
+
             tier == LiquidGlassTier.HERO && supportsBlur && blurRadius > 0.dp -> {
                 Modifier
                     .matchParentSize()

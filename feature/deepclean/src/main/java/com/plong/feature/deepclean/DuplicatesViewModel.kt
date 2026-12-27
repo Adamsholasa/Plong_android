@@ -15,6 +15,7 @@ import com.plong.engine.scanner.duplicates.DuplicateDetectionPolicy
 import com.plong.engine.scanner.duplicates.DuplicateGroup
 import com.plong.engine.scanner.duplicates.DuplicateScanProgress
 import com.plong.engine.scanner.duplicates.DuplicateScanner
+import com.plong.engine.scanner.duplicates.VisualScanScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,8 @@ enum class DuplicatesTab(val label: String) {
 @Immutable
 data class DuplicatesUiState(
     val activeTab: DuplicatesTab = DuplicatesTab.EXACT,
+    val visualScanScope: VisualScanScope = VisualScanScope.RECENT_300,
+    val totalAvailablePhotos: Int = 0,
     val mediaPermission: MediaPermissionSnapshot = MediaPermissionSnapshot.UNKNOWN_DENIED,
     val isScanningExact: Boolean = false,
     val isScanningVisual: Boolean = false,
@@ -101,6 +104,23 @@ class DuplicatesViewModel @Inject constructor(
         }
     }
 
+    fun selectVisualScanScope(scope: VisualScanScope) {
+        if (_uiState.value.visualScanScope == scope) return
+        _uiState.update {
+            it.copy(
+                visualScanScope = scope,
+                hasScannedVisual = false,
+                selectedIds = emptySet(),
+                statusMessage = null,
+                errorMessage = null,
+            )
+        }
+        val active = _uiState.value.activeTab
+        if (active == DuplicatesTab.SIMILAR || active == DuplicatesTab.BLURRY) {
+            startScanForTab(active)
+        }
+    }
+
     fun refreshPermissionsAndRescanIfNeeded() {
         val current = MediaPermissionPolicy.inspectCurrent(context)
         val wasDenied = _uiState.value.mediaPermission.isDenied
@@ -158,17 +178,29 @@ class DuplicatesViewModel @Inject constructor(
                         )
                     }
                 } else {
-                    val outcome = duplicateScanner.scanSimilarAndBlurryPhotos { p ->
-                        _uiState.update { it.copy(progress = p) }
+                    val scope = _uiState.value.visualScanScope
+                    val outcome = duplicateScanner.scanSimilarAndBlurryPhotos(scope = scope) { p ->
+                        _uiState.update {
+                            it.copy(
+                                progress = p,
+                                totalAvailablePhotos = p.totalAvailablePhotos.coerceAtLeast(it.totalAvailablePhotos),
+                            )
+                        }
+                    }
+                    val scopeNote = if (outcome.totalAvailablePhotos > outcome.totalScannedPhotos) {
+                        "${outcome.totalScannedPhotos} dari ${outcome.totalAvailablePhotos} foto terbaru"
+                    } else {
+                        "${outcome.totalScannedPhotos} foto"
                     }
                     _uiState.update {
                         it.copy(
                             isScanningVisual = false,
                             hasScannedVisual = true,
                             progress = null,
+                            totalAvailablePhotos = outcome.totalAvailablePhotos,
                             similarGroups = outcome.similarGroups,
                             blurryPhotos = outcome.blurryPhotos,
-                            statusMessage = "Selesai cek ${outcome.totalScannedPhotos} foto: ${outcome.similarGroups.size} grup mirip & ${outcome.blurryPhotos.size} saran buram.",
+                            statusMessage = "Selesai cek $scopeNote: ${outcome.similarGroups.size} grup mirip & ${outcome.blurryPhotos.size} saran buram.",
                         )
                     }
                 }

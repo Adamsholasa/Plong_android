@@ -127,6 +127,16 @@ class DuplicateDetectionPolicyTest {
         assertFalse("Original item must always remain unselected", group.referenceItemId in selected)
     }
 
+    @Test
+    fun sortOriginalFirst_prefersOldestThenShortestPath() {
+        val newerLong = sampleItem("b", 5000L, modified = 200L).copy(displayPath = "Download/Backup/Nested/b.jpg")
+        val olderLong = sampleItem("a_long", 5000L, modified = 100L).copy(displayPath = "Download/Subfolder/a.jpg")
+        val olderShort = sampleItem("a_short", 5000L, modified = 100L).copy(displayPath = "DCIM/a.jpg")
+
+        val ordered = DuplicateDetectionPolicy.sortOriginalFirst(listOf(newerLong, olderLong, olderShort))
+        assertEquals(listOf("a_short", "a_long", "b"), ordered.map { it.id })
+    }
+
     private fun sampleItem(
         id: String,
         size: Long,

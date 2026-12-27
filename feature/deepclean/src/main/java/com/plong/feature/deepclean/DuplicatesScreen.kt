@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,6 +81,7 @@ import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.HoldToConfirmButton
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
 import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
 import com.plong.core.designsystem.motion.PlongMotionTokens
@@ -88,6 +90,7 @@ import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.core.designsystem.theme.withTabularNums
 import com.plong.engine.scanner.duplicates.DuplicateCandidateItem
 import com.plong.engine.scanner.duplicates.DuplicateGroup
+import com.plong.engine.scanner.duplicates.VisualScanScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -233,19 +236,44 @@ fun DuplicatesScreen(
             DuplicatesTabBar(
                 activeTab = state.activeTab,
                 onSelectTab = viewModel::selectTab,
-                modifier = Modifier.padding(bottom = 10.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             )
+
+            // Fast visual scan scope selector (300 terbaru vs Semua foto) for Similar & Blurry
+            if (state.activeTab == DuplicatesTab.SIMILAR || state.activeTab == DuplicatesTab.BLURRY) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisualScanScope.entries.forEach { scope ->
+                        val chipLabel = if (scope == VisualScanScope.ALL && state.totalAvailablePhotos > 0) {
+                            "${scope.label} (${state.totalAvailablePhotos})"
+                        } else {
+                            scope.label
+                        }
+                        FilterChip(
+                            selected = state.visualScanScope == scope,
+                            onClick = { viewModel.selectVisualScanScope(scope) },
+                            label = { Text(chipLabel, maxLines = 1) },
+                        )
+                    }
+                }
+            }
 
             // Honest auto-detection notice
             SafetyReassuranceBadge(
-                text = "Saran deteksi otomatis — cek dulu sebelum dihapus",
+                text = "Saran deteksi otomatis: cek dulu sebelum dihapus",
                 modifier = Modifier.padding(bottom = 10.dp),
             )
 
-            // Step-by-step cancellable progress bar (X/Y foto)
+            // Step-by-step cancellable progress bar (X/Y foto + live interim counts)
             if (state.isScanning) {
                 val p = state.progress
                 LiquidGlassSurface(
+                    tier = LiquidGlassTier.HERO,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp),
@@ -254,7 +282,7 @@ fun DuplicatesScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -276,6 +304,20 @@ fun DuplicatesScreen(
                             }
                         }
                         if (p != null && p.totalCount > 0) {
+                            val interimSummary = if (state.isScanningVisual) {
+                                "Sementara: ${p.foundSimilarGroupsCount} grup mirip • ${p.foundBlurryCount} saran buram"
+                            } else if (p.foundExactGroupsCount > 0) {
+                                "Sementara: ${p.foundExactGroupsCount} grup duplikat terverifikasi"
+                            } else {
+                                null
+                            }
+                            if (interimSummary != null) {
+                                Text(
+                                    text = interimSummary,
+                                    style = PlongTheme.numericTypography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             LinearProgressIndicator(
                                 progress = { (p.processedCount.toFloat() / p.totalCount.toFloat()).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -491,9 +533,11 @@ fun DuplicatesScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                SafetyReassuranceBadge(text = "Saran deteksi otomatis — cek dulu sebelum dihapus")
+                SafetyReassuranceBadge(text = "Saran deteksi otomatis: cek dulu sebelum dihapus")
+                val previewRefIndex = group.items.indexOfFirst { it.id == group.referenceItemId }.takeIf { it >= 0 } ?: 0
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(items = group.items, key = { it.id }) { item ->
+                    items(items = group.items.withIndex().toList(), key = { "${it.index}_${it.value.id}" }) { (idx, item) ->
+                        val isRef = idx == previewRefIndex
                         Column(
                             modifier = Modifier.width(156.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -503,9 +547,9 @@ fun DuplicatesScreen(
                                 size = 148.dp,
                             )
                             Text(
-                                text = if (item.id == group.referenceItemId) "Asli (Disarankan)" else "Salinan",
+                                text = if (isRef) "Asli (Disimpan)" else "Salinan",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (item.id == group.referenceItemId) {
+                                color = if (isRef) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -685,8 +729,9 @@ private fun DuplicateGroupCard(
                 }
             }
 
-            group.items.forEach { item ->
-                val isRef = item.id == group.referenceItemId
+            val referenceIndex = group.items.indexOfFirst { it.id == group.referenceItemId }.takeIf { it >= 0 } ?: 0
+            group.items.forEachIndexed { index, item ->
+                val isRef = index == referenceIndex
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -709,7 +754,7 @@ private fun DuplicateGroupCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${if (isRef) "Asli • " else ""}${ByteSizeFormatter.format(item.sizeBytes)}",
+                            text = "${if (isRef) "Asli" else "Salinan"} • ${ByteSizeFormatter.format(item.sizeBytes)}",
                             style = MaterialTheme.typography.labelSmall.withTabularNums(),
                             color = if (isRef) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -728,6 +773,7 @@ private fun BlurryPhotoRow(
     onPreview: () -> Unit,
 ) {
     LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPreview),

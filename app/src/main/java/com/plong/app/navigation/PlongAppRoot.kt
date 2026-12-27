@@ -1,10 +1,9 @@
 package com.plong.app.navigation
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -149,31 +148,23 @@ fun PlongAppRoot(
                 startDestination = startDestination,
                 enterTransition = {
                     if (reducedMotion) {
-                        fadeIn(PlongMotionTokens.enterSpec(reducedMotion = true))
+                        fadeIn(tween(durationMillis = 80))
                     } else {
-                        fadeIn(PlongMotionTokens.enterSpec(reducedMotion = false)) +
-                            scaleIn(
-                                initialScale = 0.98f,
-                                animationSpec = PlongMotionTokens.enterSpec(reducedMotion = false),
-                            )
+                        fadeIn(tween(durationMillis = 150, delayMillis = 85))
                     }
                 },
                 exitTransition = {
-                    if (reducedMotion) {
-                        fadeOut(PlongMotionTokens.exitSpec(reducedMotion = true))
-                    } else {
-                        fadeOut(PlongMotionTokens.exitSpec(reducedMotion = false)) +
-                            scaleOut(
-                                targetScale = 0.99f,
-                                animationSpec = PlongMotionTokens.exitSpec(reducedMotion = false),
-                            )
-                    }
+                    fadeOut(tween(durationMillis = 85))
                 },
                 popEnterTransition = {
-                    fadeIn(PlongMotionTokens.enterSpec(reducedMotion))
+                    if (reducedMotion) {
+                        fadeIn(tween(durationMillis = 80))
+                    } else {
+                        fadeIn(tween(durationMillis = 150, delayMillis = 85))
+                    }
                 },
                 popExitTransition = {
-                    fadeOut(PlongMotionTokens.exitSpec(reducedMotion))
+                    fadeOut(tween(durationMillis = 85))
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -294,7 +285,7 @@ private fun PlongGlassBottomBar(
     val reducedMotion = PlongTheme.isReducedMotion
 
     LiquidGlassSurface(
-        tier = LiquidGlassTier.HERO,
+        tier = LiquidGlassTier.NAV_BAR,
         shape = LiquidGlassPillShape,
         modifier = modifier.fillMaxWidth(),
     ) {

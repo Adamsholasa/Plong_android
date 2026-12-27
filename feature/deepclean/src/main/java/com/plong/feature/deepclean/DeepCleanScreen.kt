@@ -6,6 +6,11 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -452,15 +457,16 @@ fun DeepCleanScreen(
             }
 
             // Threshold Chips for Large Files + Sorting Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Size threshold chips on their own clean row (when applicable)
+            if (
+                state.activeCategory == DeepCleanCategory.LARGE_FILE &&
+                (state.quickFilter == DeepCleanQuickFilter.NONE || state.quickFilter == DeepCleanQuickFilter.LARGE_VIDEOS)
             ) {
-                if (
-                    state.activeCategory == DeepCleanCategory.LARGE_FILE &&
-                    (state.quickFilter == DeepCleanQuickFilter.NONE || state.quickFilter == DeepCleanQuickFilter.LARGE_VIDEOS)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     THRESHOLD_CHIPS_MB.forEach { mb ->
                         FilterChip(
@@ -470,11 +476,18 @@ fun DeepCleanScreen(
                         )
                     }
                 }
+            }
+
+            // Dedicated Sort chips row so "Terbesar / Terbaru / Terlama" never clips
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 DeepCleanSortOption.entries.forEach { sort ->
                     FilterChip(
                         selected = state.sortOption == sort,
                         onClick = { viewModel.selectSort(sort) },
-                        label = { Text(sort.label) },
+                        label = { Text(sort.label, maxLines = 1) },
                     )
                 }
             }
@@ -528,47 +541,60 @@ fun DeepCleanScreen(
                 }
             }
 
+            val reducedMotion = PlongTheme.isReducedMotion
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = { viewModel.scan(isRefresh = true) },
                 modifier = Modifier.weight(1f),
             ) {
-                LazyColumn(
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (state.isLoading) {
-                        items(count = 4, key = { "deep_skel_$it" }) {
-                            LiquidGlassSkeletonRow()
+                AnimatedContent(
+                    targetState = state.activeCategory to state.quickFilter,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(tween(70)) togetherWith fadeOut(tween(70))
+                        } else {
+                            fadeIn(tween(140, delayMillis = 70)) togetherWith fadeOut(tween(70))
                         }
-                    } else if (visibleItems.isEmpty()) {
-                        item(key = "deep_empty") {
-                            val emptyLabel = if (
-                                state.activeCategory == DeepCleanCategory.LARGE_FILE &&
-                                state.quickFilter != DeepCleanQuickFilter.NONE
-                            ) {
-                                state.quickFilter.label.lowercase()
-                            } else {
-                                state.activeCategory.label.lowercase()
+                    },
+                    label = "DeepCleanTabContent",
+                ) { (tabCategory, tabQuickFilter) ->
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (state.isLoading) {
+                            items(count = 4, key = { "deep_skel_$it" }) {
+                                LiquidGlassSkeletonRow()
                             }
-                            PlongEmptyStateCard(
-                                title = "Bersih banget, HP kamu lagi enteng",
-                                subtitle = "Nggak ada $emptyLabel yang perlu dibuang saat ini.",
-                                actionLabel = "Scan Ulang",
-                                onAction = { viewModel.scan() },
-                            )
-                        }
-                    } else {
-                        items(
-                            items = visibleItems,
-                            key = { it.id },
-                        ) { item ->
-                            DeepCleanItemRow(
-                                item = item,
-                                checked = item.id in state.selectedIds,
-                                onToggle = { viewModel.toggleSelection(item.id) },
-                                modifier = Modifier.animateItem(),
-                            )
+                        } else if (visibleItems.isEmpty()) {
+                            item(key = "deep_empty_${tabCategory.name}_${tabQuickFilter.name}") {
+                                val emptyLabel = if (
+                                    tabCategory == DeepCleanCategory.LARGE_FILE &&
+                                    tabQuickFilter != DeepCleanQuickFilter.NONE
+                                ) {
+                                    tabQuickFilter.label.lowercase()
+                                } else {
+                                    tabCategory.label.lowercase()
+                                }
+                                PlongEmptyStateCard(
+                                    title = "Bersih banget, HP kamu lagi enteng",
+                                    subtitle = "Nggak ada $emptyLabel yang perlu dibuang saat ini.",
+                                    actionLabel = "Scan Ulang",
+                                    onAction = { viewModel.scan() },
+                                )
+                            }
+                        } else {
+                            items(
+                                items = visibleItems,
+                                key = { it.id },
+                            ) { item ->
+                                DeepCleanItemRow(
+                                    item = item,
+                                    checked = item.id in state.selectedIds,
+                                    onToggle = { viewModel.toggleSelection(item.id) },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
                         }
                     }
                 }

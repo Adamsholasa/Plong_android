@@ -50,6 +50,7 @@ class DuplicateScanner @Inject constructor(
         val similarGroups: List<DuplicateGroup>,
         val blurryPhotos: List<DuplicateCandidateItem>,
         val totalScannedPhotos: Int,
+        val totalAvailablePhotos: Int = totalScannedPhotos,
     )
 
     suspend fun scanExactDuplicates(
@@ -65,7 +66,7 @@ class DuplicateScanner @Inject constructor(
         }.getOrDefault(emptySet())
 
         onProgress(DuplicateScanProgress("Membaca daftar file...", 0, 0))
-        val candidates = queryMediaCandidates(whitelist, imagesOnly = false)
+        val (candidates, _) = queryMediaCandidates(whitelist, imagesOnly = false)
         currentCoroutineContext().ensureActive()
 
         val sizeGroups = DuplicateDetectionPolicy.groupByIdenticalSize(candidates)
@@ -101,17 +102,21 @@ class DuplicateScanner @Inject constructor(
 
         fullCandidates.forEachIndexed { idx, item ->
             coroutineCtx.ensureActive()
-            onProgress(
-                DuplicateScanProgress(
-                    stageLabel = "Verifikasi SHA-256 penuh",
-                    processedCount = idx + 1,
-                    totalCount = totalFull,
-                ),
-            )
             val fullHash = readFullHash(item) {
                 coroutineCtx.ensureActive()
             } ?: return@forEachIndexed
             byFull.getOrPut(fullHash) { mutableListOf() }.add(item)
+            if (idx % 3 == 0 || idx == totalFull - 1) {
+                val foundSoFar = byFull.values.count { it.size >= 2 }
+                onProgress(
+                    DuplicateScanProgress(
+                        stageLabel = "Verifikasi SHA-256 penuh",
+                        processedCount = idx + 1,
+                        totalCount = totalFull,
+                        foundExactGroupsCount = foundSoFar,
+                    ),
+                )
+            }
         }
 
         val groups = byFull.entries
@@ -132,36 +137,35 @@ class DuplicateScanner @Inject constructor(
     }
 
     suspend fun scanSimilarAndBlurryPhotos(
+        scope: VisualScanScope = VisualScanScope.RECENT_300,
         onProgress: (DuplicateScanProgress) -> Unit = {},
     ): VisualScanOutcome = withContext(ioDispatcher) {
         currentCoroutineContext().ensureActive()
         val mediaPermission = MediaPermissionPolicy.inspectCurrent(context)
         if (mediaPermission.isDenied) {
-            return@withContext VisualScanOutcome(emptyList(), emptyList(), 0)
+            return@withContext VisualScanOutcome(emptyList(), emptyList(), 0, 0)
         }
         val whitelist = runCatchingCancellable {
             preferencesDataSource.preferencesFlow.first().whitelistUris
         }.getOrDefault(emptySet())
 
         onProgress(DuplicateScanProgress("Membaca daftar foto...", 0, 0))
-        val photos = queryMediaCandidates(whitelist, imagesOnly = true)
+        val (photos, totalAvailable) = queryMediaCandidates(
+            latestWhitelist = whitelist,
+            imagesOnly = true,
+            maxItems = scope.maxPhotos,
+        )
         val total = photos.size
         if (total == 0) {
-            return@withContext VisualScanOutcome(emptyList(), emptyList(), 0)
+            return@withContext VisualScanOutcome(emptyList(), emptyList(), 0, totalAvailable)
         }
 
         val analyzed = mutableListOf<DuplicateCandidateItem>()
         val blurry = mutableListOf<DuplicateCandidateItem>()
+        var liveSimilarGroups = 0
 
         for ((index, photo) in photos.withIndex()) {
             currentCoroutineContext().ensureActive()
-            onProgress(
-                DuplicateScanProgress(
-                    stageLabel = "Menganalisis foto",
-                    processedCount = index + 1,
-                    totalCount = total,
-                ),
-            )
 
             val uri = runCatching { Uri.parse(photo.uriString) }.getOrNull() ?: continue
             val metrics = try {
@@ -180,6 +184,22 @@ class DuplicateScanner @Inject constructor(
             if (DuplicateDetectionPolicy.isBlurry(metrics.laplacianVariance)) {
                 blurry.add(enriched)
             }
+
+            if (index % 12 == 0 || index == total - 1) {
+                liveSimilarGroups = DuplicateDetectionPolicy.groupSimilarByDHash(analyzed).size
+            }
+            if (index == 0 || index % 4 == 0 || index == total - 1) {
+                onProgress(
+                    DuplicateScanProgress(
+                        stageLabel = "Menganalisis foto",
+                        processedCount = index + 1,
+                        totalCount = total,
+                        foundSimilarGroupsCount = liveSimilarGroups,
+                        foundBlurryCount = blurry.size,
+                        totalAvailablePhotos = totalAvailable,
+                    ),
+                )
+            }
         }
 
         val similarGroups = DuplicateDetectionPolicy.groupSimilarByDHash(analyzed)
@@ -189,6 +209,7 @@ class DuplicateScanner @Inject constructor(
             similarGroups = similarGroups,
             blurryPhotos = sortedBlurry,
             totalScannedPhotos = total,
+            totalAvailablePhotos = totalAvailable,
         )
     }
 
@@ -253,7 +274,8 @@ class DuplicateScanner @Inject constructor(
     private suspend fun queryMediaCandidates(
         latestWhitelist: Set<String>,
         imagesOnly: Boolean,
-    ): List<DuplicateCandidateItem> {
+        maxItems: Int? = null,
+    ): Pair<List<DuplicateCandidateItem>, Int> {
         val collection = if (imagesOnly) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -284,10 +306,13 @@ class DuplicateScanner @Inject constructor(
 
         val selection = "${MediaStore.MediaColumns.SIZE} > ?"
         val selectionArgs = arrayOf(DuplicateDetectionPolicy.MIN_DUPLICATE_SIZE_BYTES.toString())
+        val sortOrder = if (imagesOnly) "${MediaStore.MediaColumns.DATE_MODIFIED} DESC" else null
         val out = mutableListOf<DuplicateCandidateItem>()
+        val seenUris = HashSet<String>()
+        var totalAvailable = 0
 
         runCatchingCancellable {
-            context.contentResolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+            context.contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
                 val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
                 val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
@@ -323,15 +348,20 @@ class DuplicateScanner @Inject constructor(
                         collection
                     }
                     val uri = ContentUris.withAppendedId(baseUri, id)
+                    val uriStr = uri.toString()
+                    if (!seenUris.add(uriStr)) continue
+                    totalAvailable++
+                    if (maxItems != null && out.size >= maxItems) continue
+
                     val modifiedMs = (if (modIdx >= 0) cursor.getLong(modIdx) else 0L) * 1000L
                     val width = if (widthIdx >= 0) cursor.getInt(widthIdx).coerceAtLeast(0) else 0
                     val height = if (heightIdx >= 0) cursor.getInt(heightIdx).coerceAtLeast(0) else 0
 
                     out.add(
                         DuplicateCandidateItem(
-                            id = uri.toString(),
+                            id = uriStr,
                             name = name.ifEmpty { "file_$id" },
-                            uriString = uri.toString(),
+                            uriString = uriStr,
                             displayPath = displayPath,
                             sizeBytes = size,
                             lastModifiedEpochMs = modifiedMs,
@@ -344,7 +374,7 @@ class DuplicateScanner @Inject constructor(
                 }
             }
         }
-        return out
+        return out to totalAvailable
     }
 
     private fun readPartialHash(item: DuplicateCandidateItem): String? {
@@ -429,7 +459,7 @@ class DuplicateScanner @Inject constructor(
 
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         val decoded = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, decodeOpts)
