@@ -80,6 +80,157 @@ class DeepCleanScanner @Inject constructor(
         items.distinctBy { it.id }
     }
 
+    /**
+     * Scans targeted quick-filter items (`Screenshot > 30 Hari`, `Screenshot > 90 Hari`,
+     * `Video Besar`) independently of the `> 50 MB` large-file threshold so small old
+     * screenshots are surfaced honestly (FR-28).
+     */
+    suspend fun scanQuickFilter(
+        filter: DeepCleanQuickFilter,
+        largeFileThresholdMb: Int,
+        includeSharedMediaScan: Boolean = true,
+    ): List<DeepCleanItem> = withContext(ioDispatcher) {
+        if (filter == DeepCleanQuickFilter.NONE || !includeSharedMediaScan) {
+            return@withContext emptyList()
+        }
+        val whitelistUris = preferencesDataSource.preferencesFlow.first().whitelistUris
+        val items = mutableListOf<DeepCleanItem>()
+        val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.MediaColumns.RELATIVE_PATH
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.MediaColumns.DATA
+        }
+        val nowMs = System.currentTimeMillis()
+        val thresholdBytes = largeFileThresholdMb.toLong() * BYTES_PER_MB
+
+        when (filter) {
+            DeepCleanQuickFilter.SCREENSHOTS_30D,
+            DeepCleanQuickFilter.SCREENSHOTS_90D,
+            -> {
+                val minDays = if (filter == DeepCleanQuickFilter.SCREENSHOTS_90D) 90 else 30
+                val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val projection = arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.Images.Media.SIZE,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media.MIME_TYPE,
+                    pathColumn,
+                )
+                com.plong.core.common.coroutines.runCatchingCancellable {
+                    context.contentResolver.query(
+                        collectionUri,
+                        projection,
+                        null,
+                        null,
+                        "${MediaStore.Images.Media.DATE_MODIFIED} ASC",
+                    )?.use { cursor ->
+                        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                        val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                        val modCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+                        val mimeCol = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+                        val pathCol = cursor.getColumnIndex(pathColumn)
+                        while (cursor.moveToNext()) {
+                            currentCoroutineContext().ensureActive()
+                            val id = cursor.getLong(idCol)
+                            val name = cursor.getString(nameCol) ?: continue
+                            val size = cursor.getLong(sizeCol)
+                            val modifiedMs = cursor.getLong(modCol) * 1000L
+                            val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else "image/*"
+                            val relPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                            if (!MediaQuickFilterPolicy.matchesOldScreenshot(relPath, name, modifiedMs, minDays, nowMs)) {
+                                continue
+                            }
+                            val fullPath = if (relPath.endsWith(name)) relPath else "$relPath$name"
+                            if (!SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(fullPath, name)) continue
+                            val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                            if (SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris, fullPath)) continue
+                            items += DeepCleanItem(
+                                id = "ss$minDays:$id",
+                                name = name,
+                                displayPath = fullPath.ifBlank { name },
+                                uriString = contentUri.toString(),
+                                filePath = null,
+                                sizeBytes = size,
+                                lastModifiedEpochMs = modifiedMs,
+                                category = DeepCleanCategory.LARGE_FILE,
+                                mimeType = mime,
+                                isSafDocument = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            DeepCleanQuickFilter.LARGE_VIDEOS -> {
+                val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                } else {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                }
+                val projection = arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.SIZE,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                    MediaStore.Video.Media.MIME_TYPE,
+                    pathColumn,
+                )
+                com.plong.core.common.coroutines.runCatchingCancellable {
+                    context.contentResolver.query(
+                        collectionUri,
+                        projection,
+                        "${MediaStore.Video.Media.SIZE} >= ?",
+                        arrayOf(thresholdBytes.toString()),
+                        "${MediaStore.Video.Media.SIZE} DESC",
+                    )?.use { cursor ->
+                        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                        val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                        val modCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+                        val mimeCol = cursor.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
+                        val pathCol = cursor.getColumnIndex(pathColumn)
+                        while (cursor.moveToNext()) {
+                            currentCoroutineContext().ensureActive()
+                            val id = cursor.getLong(idCol)
+                            val name = cursor.getString(nameCol) ?: continue
+                            val size = cursor.getLong(sizeCol)
+                            val modifiedMs = cursor.getLong(modCol) * 1000L
+                            val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else "video/mp4"
+                            if (!MediaQuickFilterPolicy.matchesLargeVideo(mime, size, thresholdBytes)) continue
+                            val relPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                            val fullPath = if (relPath.endsWith(name)) relPath else "$relPath$name"
+                            if (!SocialMediaSafetyFilter.isSafeForSocialMediaCleanup(fullPath, name)) continue
+                            val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                            if (SocialMediaSafetyFilter.isWhitelisted(contentUri.toString(), whitelistUris, fullPath)) continue
+                            items += DeepCleanItem(
+                                id = "vid:$id",
+                                name = name,
+                                displayPath = fullPath.ifBlank { name },
+                                uriString = contentUri.toString(),
+                                filePath = null,
+                                sizeBytes = size,
+                                lastModifiedEpochMs = modifiedMs,
+                                category = DeepCleanCategory.LARGE_FILE,
+                                mimeType = mime,
+                                isSafDocument = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            DeepCleanQuickFilter.NONE -> Unit
+        }
+        items.distinctBy { it.id }
+    }
+
     suspend fun clean(items: List<DeepCleanItem>): CleanupExecutionResult =
         withContext(ioDispatcher) {
             if (items.isEmpty()) {

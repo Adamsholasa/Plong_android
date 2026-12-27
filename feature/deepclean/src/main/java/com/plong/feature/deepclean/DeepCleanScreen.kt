@@ -24,9 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
@@ -62,6 +62,7 @@ import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
 import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
+import com.plong.engine.scanner.deep.DeepCleanQuickFilter
 import com.plong.engine.scanner.model.DeepCleanCategory
 import com.plong.engine.scanner.model.DeepCleanItem
 
@@ -72,6 +73,7 @@ private val THRESHOLD_CHIPS_MB = listOf(50, 100, 250, 500)
 fun DeepCleanScreen(
     onOpenAnalyzer: () -> Unit = {},
     onOpenDuplicates: () -> Unit = {},
+    onOpenCompress: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: DeepCleanViewModel = hiltViewModel(),
 ) {
@@ -248,44 +250,43 @@ fun DeepCleanScreen(
                 )
             }
 
-            // Storage Analyzer & Duplicates shortcut row (FR-26, FR-27)
+            // Storage Analyzer, Duplicates & Photo Compress shortcut row (FR-26, FR-27, FR-28)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier
                         .weight(1f)
                         .clickable(onClick = onOpenAnalyzer),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PieChart,
                             contentDescription = "Storage Analyzer",
                             tint = MaterialTheme.colorScheme.primary,
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Analyzer",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "Treemap & app",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = "Analyzer",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Treemap",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -294,32 +295,64 @@ fun DeepCleanScreen(
                         .weight(1f)
                         .clickable(onClick = onOpenDuplicates),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Duplikat & Buram",
                             tint = MaterialTheme.colorScheme.primary,
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Duplikat",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "Mirip & buram",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = "Duplikat",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Mirip/buram",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenCompress),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Compress,
+                            contentDescription = "Kompres Foto",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "Kompres",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Foto hemat",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -433,6 +466,24 @@ fun DeepCleanScreen(
                 )
             }
 
+            // Quick filter chips (Screenshot > 30/90 Hari & Video Besar, FR-28)
+            if (state.activeCategory == DeepCleanCategory.LARGE_FILE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DeepCleanQuickFilter.entries.forEach { qf ->
+                        FilterChip(
+                            selected = state.quickFilter == qf,
+                            onClick = { viewModel.selectQuickFilter(qf) },
+                            label = { Text(qf.label, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+
             // Threshold Chips for Large Files + Sorting Chips
             Row(
                 modifier = Modifier
@@ -440,7 +491,10 @@ fun DeepCleanScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (state.activeCategory == DeepCleanCategory.LARGE_FILE) {
+                if (
+                    state.activeCategory == DeepCleanCategory.LARGE_FILE &&
+                    (state.quickFilter == DeepCleanQuickFilter.NONE || state.quickFilter == DeepCleanQuickFilter.LARGE_VIDEOS)
+                ) {
                     THRESHOLD_CHIPS_MB.forEach { mb ->
                         FilterChip(
                             selected = state.thresholdMb == mb,
@@ -522,9 +576,17 @@ fun DeepCleanScreen(
                         }
                     } else if (visibleItems.isEmpty()) {
                         item(key = "deep_empty") {
+                            val emptyLabel = if (
+                                state.activeCategory == DeepCleanCategory.LARGE_FILE &&
+                                state.quickFilter != DeepCleanQuickFilter.NONE
+                            ) {
+                                state.quickFilter.label.lowercase()
+                            } else {
+                                state.activeCategory.label.lowercase()
+                            }
                             PlongEmptyStateCard(
                                 title = "Bersih banget, HP kamu lagi enteng ✨",
-                                subtitle = "Nggak ada ${state.activeCategory.label.lowercase()} yang perlu dibuang saat ini.",
+                                subtitle = "Nggak ada $emptyLabel yang perlu dibuang saat ini.",
                                 actionLabel = "Scan Ulang",
                                 onAction = { viewModel.scan() },
                             )

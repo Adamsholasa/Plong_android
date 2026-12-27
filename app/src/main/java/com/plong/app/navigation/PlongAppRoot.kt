@@ -58,6 +58,7 @@ import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.feature.cooler.CoolerScreen
 import com.plong.feature.dashboard.DashboardScreen
+import com.plong.feature.deepclean.CompressPhotosScreen
 import com.plong.feature.deepclean.DeepCleanScreen
 import com.plong.feature.deepclean.DuplicatesScreen
 import com.plong.feature.deepclean.StorageAnalyzerScreen
@@ -78,6 +79,7 @@ object PlongRoutes {
     const val DEEP_CLEAN = "deepclean"
     const val DEEP_CLEAN_ANALYZER = "deepclean/analyzer"
     const val DEEP_CLEAN_DUPLICATES = "deepclean/duplicates"
+    const val DEEP_CLEAN_COMPRESS = "deepclean/compress"
     const val COOLER = "cooler"
     const val SETTINGS = "settings"
     const val SETTINGS_SHIZUKU = "settings/shizuku"
@@ -199,6 +201,7 @@ fun PlongAppRoot(
                     DeepCleanScreen(
                         onOpenAnalyzer = { navController.navigate(PlongRoutes.DEEP_CLEAN_ANALYZER) },
                         onOpenDuplicates = { navController.navigate(PlongRoutes.DEEP_CLEAN_DUPLICATES) },
+                        onOpenCompress = { navController.navigate(PlongRoutes.DEEP_CLEAN_COMPRESS) },
                     )
                 }
                 composable(PlongRoutes.DEEP_CLEAN_ANALYZER) {
@@ -210,6 +213,11 @@ fun PlongAppRoot(
                 }
                 composable(PlongRoutes.DEEP_CLEAN_DUPLICATES) {
                     DuplicatesScreen(
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(PlongRoutes.DEEP_CLEAN_COMPRESS) {
+                    CompressPhotosScreen(
                         onBack = { navController.popBackStack() },
                     )
                 }

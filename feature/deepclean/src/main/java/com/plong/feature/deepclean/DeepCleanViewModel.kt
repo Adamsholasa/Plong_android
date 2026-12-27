@@ -14,6 +14,7 @@ import com.plong.core.datastore.PlongPreferences
 import com.plong.core.datastore.PlongPreferencesDataSource
 import com.plong.engine.privilege.DeletionTarget
 import com.plong.engine.privilege.safety.MediaStoreUriClassifier
+import com.plong.engine.scanner.deep.DeepCleanQuickFilter
 import com.plong.engine.scanner.deep.DeepCleanScanner
 import com.plong.engine.scanner.model.DeepCleanCategory
 import com.plong.engine.scanner.model.DeepCleanItem
@@ -42,6 +43,7 @@ enum class DeepCleanSortOption(val label: String) {
 @Immutable
 data class DeepCleanUiState(
     val activeCategory: DeepCleanCategory = DeepCleanCategory.LARGE_FILE,
+    val quickFilter: DeepCleanQuickFilter = DeepCleanQuickFilter.NONE,
     val thresholdMb: Int = PlongPreferences.DEFAULT_LARGE_FILE_THRESHOLD_MB,
     val sortOption: DeepCleanSortOption = DeepCleanSortOption.LARGEST,
     val searchQuery: String = "",
@@ -53,6 +55,7 @@ data class DeepCleanUiState(
     val mediaPermission: MediaPermissionSnapshot = MediaPermissionSnapshot.UNKNOWN_DENIED,
     val deleteOperationState: DeleteOperationState = DeleteOperationState.IDLE,
     val allItems: List<DeepCleanItem> = emptyList(),
+    val quickFilterItems: List<DeepCleanItem> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
     val lastDeletedCount: Int = 0,
     val lastSkippedCount: Int = 0,
@@ -69,7 +72,12 @@ data class DeepCleanUiState(
     val visibleItems: List<DeepCleanItem>
         get() {
             val q = debouncedQuery.trim()
-            val filtered = allItems.filter { item ->
+            val source = if (activeCategory == DeepCleanCategory.LARGE_FILE && quickFilter != DeepCleanQuickFilter.NONE) {
+                quickFilterItems
+            } else {
+                allItems
+            }
+            val filtered = source.filter { item ->
                 val matchesCategory = item.category == activeCategory
                 val matchesQuery = q.isEmpty() ||
                     item.name.contains(q, ignoreCase = true) ||
@@ -84,7 +92,21 @@ data class DeepCleanUiState(
         }
 
     val selectedBytes: Long
-        get() = allItems.filter { it.id in selectedIds }.sumOf { it.sizeBytes }
+        get() {
+            val pool = if (activeCategory == DeepCleanCategory.LARGE_FILE && quickFilter != DeepCleanQuickFilter.NONE) {
+                quickFilterItems
+            } else {
+                allItems
+            }
+            return pool.filter { it.id in selectedIds }.sumOf { it.sizeBytes }
+        }
+
+    fun activeItemsPool(): List<DeepCleanItem> =
+        if (activeCategory == DeepCleanCategory.LARGE_FILE && quickFilter != DeepCleanQuickFilter.NONE) {
+            quickFilterItems
+        } else {
+            allItems
+        }
 }
 
 @OptIn(FlowPreview::class)
@@ -158,7 +180,35 @@ class DeepCleanViewModel @Inject constructor(
     }
 
     fun selectCategory(category: DeepCleanCategory) {
-        _uiState.update { it.copy(activeCategory = category) }
+        _uiState.update {
+            it.copy(
+                activeCategory = category,
+                quickFilter = if (category == DeepCleanCategory.LARGE_FILE) it.quickFilter else DeepCleanQuickFilter.NONE,
+                selectedIds = emptySet(),
+            )
+        }
+    }
+
+    fun selectQuickFilter(filter: DeepCleanQuickFilter) {
+        val next = if (_uiState.value.quickFilter == filter && filter != DeepCleanQuickFilter.NONE) {
+            DeepCleanQuickFilter.NONE
+        } else {
+            filter
+        }
+        _uiState.update {
+            it.copy(
+                activeCategory = DeepCleanCategory.LARGE_FILE,
+                quickFilter = next,
+                selectedIds = emptySet(),
+                resultMessage = null,
+                errorMessage = null,
+            )
+        }
+        if (next == DeepCleanQuickFilter.NONE) {
+            _uiState.update { it.copy(quickFilterItems = emptyList()) }
+        } else {
+            scan(isRefresh = false, quickFilter = next)
+        }
     }
 
     fun selectSort(option: DeepCleanSortOption) {
@@ -193,6 +243,7 @@ class DeepCleanViewModel @Inject constructor(
     fun scan(
         isRefresh: Boolean = false,
         thresholdMb: Int = _uiState.value.thresholdMb,
+        quickFilter: DeepCleanQuickFilter = _uiState.value.quickFilter,
     ) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -211,13 +262,24 @@ class DeepCleanViewModel @Inject constructor(
                     largeFileThresholdMb = thresholdMb,
                     includeSharedMediaScan = !permissionSnapshot.isDenied,
                 )
+                val qfItems = if (quickFilter != DeepCleanQuickFilter.NONE) {
+                    deepCleanScanner.scanQuickFilter(
+                        filter = quickFilter,
+                        largeFileThresholdMb = thresholdMb,
+                        includeSharedMediaScan = !permissionSnapshot.isDenied,
+                    )
+                } else {
+                    emptyList()
+                }
+                val validIds = (items.map { it.id } + qfItems.map { it.id }).toSet()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isRefreshing = false,
                         mediaPermission = permissionSnapshot,
                         allItems = items,
-                        selectedIds = it.selectedIds.intersect(items.map { item -> item.id }.toSet()),
+                        quickFilterItems = qfItems,
+                        selectedIds = it.selectedIds.intersect(validIds),
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -267,7 +329,7 @@ class DeepCleanViewModel @Inject constructor(
      */
     fun moveSelectedToQuarantine() {
         val state = _uiState.value
-        val targets = state.allItems.filter { it.id in state.selectedIds }
+        val targets = state.activeItemsPool().filter { it.id in state.selectedIds }
         if (targets.isEmpty() || state.isCleaning) return
 
         viewModelScope.launch {
@@ -464,7 +526,7 @@ class DeepCleanViewModel @Inject constructor(
 
     fun deleteSelected() {
         val state = _uiState.value
-        val targets = state.allItems.filter { it.id in state.selectedIds }
+        val targets = state.activeItemsPool().filter { it.id in state.selectedIds }
         if (targets.isEmpty()) return
 
         viewModelScope.launch {
