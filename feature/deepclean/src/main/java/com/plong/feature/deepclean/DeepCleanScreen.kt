@@ -6,11 +6,6 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -541,23 +536,12 @@ fun DeepCleanScreen(
                 }
             }
 
-            val reducedMotion = PlongTheme.isReducedMotion
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = { viewModel.scan(isRefresh = true) },
                 modifier = Modifier.weight(1f),
             ) {
-                AnimatedContent(
-                    targetState = state.activeCategory to state.quickFilter,
-                    transitionSpec = {
-                        if (reducedMotion) {
-                            fadeIn(tween(70)) togetherWith fadeOut(tween(70))
-                        } else {
-                            fadeIn(tween(140, delayMillis = 70)) togetherWith fadeOut(tween(70))
-                        }
-                    },
-                    label = "DeepCleanTabContent",
-                ) { (tabCategory, tabQuickFilter) ->
+                androidx.compose.runtime.key(state.activeCategory, state.quickFilter) {
                     LazyColumn(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -567,14 +551,14 @@ fun DeepCleanScreen(
                                 LiquidGlassSkeletonRow()
                             }
                         } else if (visibleItems.isEmpty()) {
-                            item(key = "deep_empty_${tabCategory.name}_${tabQuickFilter.name}") {
+                            item(key = "deep_empty_${state.activeCategory.name}_${state.quickFilter.name}") {
                                 val emptyLabel = if (
-                                    tabCategory == DeepCleanCategory.LARGE_FILE &&
-                                    tabQuickFilter != DeepCleanQuickFilter.NONE
+                                    state.activeCategory == DeepCleanCategory.LARGE_FILE &&
+                                    state.quickFilter != DeepCleanQuickFilter.NONE
                                 ) {
-                                    tabQuickFilter.label.lowercase()
+                                    state.quickFilter.label.lowercase()
                                 } else {
-                                    tabCategory.label.lowercase()
+                                    state.activeCategory.label.lowercase()
                                 }
                                 PlongEmptyStateCard(
                                     title = "Bersih banget, HP kamu lagi enteng",
