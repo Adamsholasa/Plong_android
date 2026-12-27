@@ -74,14 +74,16 @@ class TrashViewModel @Inject constructor(
 
     fun onSelectRetentionDays(days: Int) {
         if (days !in PlongPreferences.ALLOWED_TRASH_RETENTION_DAYS) return
+        // Optimistic UI update so the sliding segment pill responds instantly (<16ms).
+        _uiState.update {
+            it.copy(
+                retentionDays = days,
+                statusMessage = "Masa simpan karantina diubah ke $days hari (berlaku untuk item baru).",
+                errorMessage = null,
+            )
+        }
         viewModelScope.launch {
             preferencesDataSource.setTrashRetentionDays(days)
-            _uiState.update {
-                it.copy(
-                    statusMessage = "Masa simpan karantina diubah ke $days hari (berlaku untuk item baru).",
-                    errorMessage = null,
-                )
-            }
         }
     }
 

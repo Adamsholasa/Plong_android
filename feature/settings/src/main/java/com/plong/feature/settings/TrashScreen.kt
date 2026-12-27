@@ -1,5 +1,6 @@
 package com.plong.feature.settings
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -249,7 +250,7 @@ private fun RetentionPickerCard(
                     targetValue = segmentWidth * selectedIndex,
                     animationSpec = PlongMotionTokens.springOrReducedFade(
                         reducedMotion = reducedMotion,
-                        springSpec = PlongMotionTokens.expressiveSpring(),
+                        springSpec = PlongMotionTokens.standardSpring(),
                     ),
                     label = "RetentionSegmentOffset",
                 )
@@ -270,6 +271,15 @@ private fun RetentionPickerCard(
                     RETENTION_OPTIONS.forEach { days ->
                         val selected = days == selectedDays
                         val interactionSource = remember { MutableInteractionSource() }
+                        val textColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = PlongMotionTokens.springOrReducedFade(reducedMotion),
+                            label = "RetentionLabelColor_$days",
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -290,11 +300,7 @@ private fun RetentionPickerCard(
                             Text(
                                 text = "$days Hari",
                                 style = PlongTheme.numericTypography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                color = textColor,
                             )
                         }
                     }

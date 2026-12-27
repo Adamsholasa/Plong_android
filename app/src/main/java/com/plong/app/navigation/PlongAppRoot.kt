@@ -59,6 +59,7 @@ import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.feature.cooler.CoolerScreen
 import com.plong.feature.dashboard.DashboardScreen
 import com.plong.feature.deepclean.DeepCleanScreen
+import com.plong.feature.deepclean.StorageAnalyzerScreen
 import com.plong.feature.settings.HistoryScreen
 import com.plong.feature.settings.OemTipsScreen
 import com.plong.feature.settings.OnboardingScreen
@@ -74,6 +75,7 @@ object PlongRoutes {
     const val DASHBOARD = "dashboard"
     const val SOSMED = "sosmed"
     const val DEEP_CLEAN = "deepclean"
+    const val DEEP_CLEAN_ANALYZER = "deepclean/analyzer"
     const val COOLER = "cooler"
     const val SETTINGS = "settings"
     const val SETTINGS_SHIZUKU = "settings/shizuku"
@@ -192,7 +194,16 @@ fun PlongAppRoot(
                     SosmedScreen()
                 }
                 composable(PlongRoutes.DEEP_CLEAN) {
-                    DeepCleanScreen()
+                    DeepCleanScreen(
+                        onOpenAnalyzer = { navController.navigate(PlongRoutes.DEEP_CLEAN_ANALYZER) },
+                    )
+                }
+                composable(PlongRoutes.DEEP_CLEAN_ANALYZER) {
+                    StorageAnalyzerScreen(
+                        onBack = { navController.popBackStack() },
+                        onNavigateToDeepCleanFilter = { navController.popBackStack() },
+                        onNavigateToSosmed = { navigateToTab(PlongRoutes.SOSMED) },
+                    )
                 }
                 composable(PlongRoutes.COOLER) {
                     CoolerScreen()
