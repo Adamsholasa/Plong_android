@@ -1,11 +1,9 @@
 package com.plong.app.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -127,7 +125,6 @@ fun PlongAppRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: startDestination
     val showGlassBar = GlassNavTab.entries.any { it.route == currentRoute }
-    val mainTabRoutes = remember { GlassNavTab.entries.map { it.route }.toSet() }
     val reducedMotion = PlongTheme.isReducedMotion
 
     val navigateToTab: (String) -> Unit = { route ->
@@ -150,34 +147,24 @@ fun PlongAppRoot(
                 navController = navController,
                 startDestination = startDestination,
                 enterTransition = {
-                    val isTabSwitch = initialState.destination.route in mainTabRoutes &&
-                        targetState.destination.route in mainTabRoutes
-                    if (isTabSwitch || reducedMotion) {
-                        EnterTransition.None
+                    if (reducedMotion) {
+                        fadeIn(tween(durationMillis = 80))
                     } else {
-                        slideInHorizontally(
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            initialOffsetX = { (it * 0.06f).toInt() },
-                        )
+                        fadeIn(tween(durationMillis = 150, delayMillis = 85))
                     }
                 },
                 exitTransition = {
-                    ExitTransition.None
+                    fadeOut(tween(durationMillis = 85))
                 },
                 popEnterTransition = {
-                    val isTabSwitch = initialState.destination.route in mainTabRoutes &&
-                        targetState.destination.route in mainTabRoutes
-                    if (isTabSwitch || reducedMotion) {
-                        EnterTransition.None
+                    if (reducedMotion) {
+                        fadeIn(tween(durationMillis = 80))
                     } else {
-                        slideInHorizontally(
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            initialOffsetX = { -(it * 0.06f).toInt() },
-                        )
+                        fadeIn(tween(durationMillis = 150, delayMillis = 85))
                     }
                 },
                 popExitTransition = {
-                    ExitTransition.None
+                    fadeOut(tween(durationMillis = 85))
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {

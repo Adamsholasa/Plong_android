@@ -374,47 +374,45 @@ fun SosmedScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 val visibleItems = state.filteredItems
-                androidx.compose.runtime.key(state.activePlatform) {
-                    LazyColumn(
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (state.isLoading) {
-                            items(count = 4, key = { "sosmed_skel_$it" }) {
-                                LiquidGlassSkeletonRow()
-                            }
-                        } else if (visibleItems.isEmpty()) {
-                            item(key = "sosmed_empty_${state.activePlatform.name}") {
-                                PlongEmptyStateCard(
-                                    title = "Bersih banget, HP kamu lagi enteng",
-                                    subtitle = if (state.isCurrentPlatformSafGranted) {
-                                        "Tidak ada media ${state.activePlatform.label} yang cocok dengan filter ini."
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 160.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.isLoading) {
+                        items(count = 4, key = { "sosmed_skel_$it" }) {
+                            LiquidGlassSkeletonRow()
+                        }
+                    } else if (visibleItems.isEmpty()) {
+                        item(key = "sosmed_empty") {
+                            PlongEmptyStateCard(
+                                title = "Bersih banget, HP kamu lagi enteng",
+                                subtitle = if (state.isCurrentPlatformSafGranted) {
+                                    "Tidak ada media ${state.activePlatform.label} yang cocok dengan filter ini."
+                                } else {
+                                    "Pilih folder Media ${state.activePlatform.label} di atas untuk memindai di Android 11+."
+                                },
+                                actionLabel = if (state.isCurrentPlatformSafGranted) "Scan Ulang" else "Pilih Folder",
+                                onAction = {
+                                    if (state.isCurrentPlatformSafGranted) {
+                                        viewModel.scanCurrentPlatform()
                                     } else {
-                                        "Pilih folder Media ${state.activePlatform.label} di atas untuk memindai di Android 11+."
-                                    },
-                                    actionLabel = if (state.isCurrentPlatformSafGranted) "Scan Ulang" else "Pilih Folder",
-                                    onAction = {
-                                        if (state.isCurrentPlatformSafGranted) {
-                                            viewModel.scanCurrentPlatform()
-                                        } else {
-                                            safLauncher.launch(viewModel.createSafIntentForActivePlatform())
-                                        }
-                                    },
-                                )
-                            }
-                        } else {
-                            items(
-                                items = visibleItems,
-                                key = { it.id },
-                            ) { item ->
-                                SocialMediaItemRow(
-                                    item = item,
-                                    checked = item.id in state.selectedIds,
-                                    onToggle = { viewModel.toggleSelection(item.id) },
-                                    onPreview = { viewModel.openPreview(item) },
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
+                                        safLauncher.launch(viewModel.createSafIntentForActivePlatform())
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        items(
+                            items = visibleItems,
+                            key = { it.id },
+                        ) { item ->
+                            SocialMediaItemRow(
+                                item = item,
+                                checked = item.id in state.selectedIds,
+                                onToggle = { viewModel.toggleSelection(item.id) },
+                                onPreview = { viewModel.openPreview(item) },
+                                modifier = Modifier.animateItem(),
+                            )
                         }
                     }
                 }
