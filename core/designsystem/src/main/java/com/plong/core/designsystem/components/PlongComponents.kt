@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -670,7 +673,10 @@ fun LiquidGlassSkeletonRow(
     modifier: Modifier = Modifier,
     height: Dp = 72.dp,
 ) {
-    LiquidGlassSurface(modifier = modifier.fillMaxWidth()) {
+    LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -692,5 +698,147 @@ fun LiquidGlassSkeletonRow(
             }
             ShimmerBox(modifier = Modifier.width(56.dp).height(14.dp))
         }
+    }
+}
+
+/**
+ * Shared elastic sliding segmented tab bar used across Deep Clean and Sosmed.
+ * Respects [LocalReducedMotion] by switching to a fast fade/snap instead of spring sliding.
+ */
+@Composable
+fun PlongSlidingSegmentedBar(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (labels.isEmpty()) return
+    val reducedMotion = LocalReducedMotion.current
+    val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+
+    LiquidGlassSurface(
+        tier = LiquidGlassTier.CARD,
+        shape = LiquidGlassPillShape,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+        ) {
+            val segmentWidth = maxWidth / labels.size
+            val pillOffset by animateDpAsState(
+                targetValue = segmentWidth * safeIndex,
+                animationSpec = PlongMotionTokens.springOrReducedFade(
+                    reducedMotion = reducedMotion,
+                    springSpec = PlongMotionTokens.expressiveSpring(),
+                ),
+                label = "PlongSegmentedPillOffset",
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(segmentWidth)
+                    .height(40.dp)
+                    .clip(LiquidGlassPillShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val selected = index == safeIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 140),
+                        label = "PlongSegmentedText_$index",
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(LiquidGlassPillShape)
+                            .semantics {
+                                role = Role.Tab
+                                contentDescription = label
+                            }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onSelect(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Conditional live-state indicator dot with expanding radar ring ping.
+ * ONLY pass `active = true` for real active states (e.g. `SCANNING` or thermal `HOT`).
+ * Never used as a decorative idle pulse (antislop-ui R-19).
+ */
+@Composable
+fun LiveStatusRadarDot(
+    color: Color,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    dotSize: Dp = 8.dp,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val shouldAnimate = active && !reducedMotion
+
+    val ringProgress = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "PlongRadarPing")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "PlongRadarProgress",
+        )
+        anim
+    } else {
+        0f
+    }
+
+    Canvas(modifier = modifier.size(dotSize * 2.2f)) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val coreRadius = dotSize.toPx() / 2f
+        if (shouldAnimate) {
+            val ringRadius = coreRadius + ((size.minDimension / 2f - coreRadius) * ringProgress)
+            drawCircle(
+                color = color.copy(alpha = (1f - ringProgress) * 0.55f),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
+        }
+        drawCircle(
+            color = color,
+            radius = coreRadius,
+            center = center,
+        )
     }
 }

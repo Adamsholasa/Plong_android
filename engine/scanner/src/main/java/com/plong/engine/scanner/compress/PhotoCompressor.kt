@@ -129,7 +129,9 @@ class PhotoCompressor @Inject constructor(
     }
 
     /**
-     * Estimates compressed size accurately in memory without writing anything to disk.
+     * Estimates compressed size accurately and returns tiny downsampled display previews
+     * (max 520px, recycled immediately in `finally`) for an honest Before/After slider without
+     * holding large Bitmaps in memory (FR-28 / NFR-03).
      */
     suspend fun previewCompression(
         item: CompressiblePhotoItem,
@@ -138,6 +140,29 @@ class PhotoCompressor @Inject constructor(
         currentCoroutineContext().ensureActive()
         val encoded = encodePhotoToBytes(item, preset) ?: return@withContext null
         PhotoCompressPolicy.computeSavings(item.sizeBytes, encoded.bytes.size.toLong())
+    }
+
+    /**
+     * Returns both the exact full-preset [CompressionSavingsSummary] and two tiny downsampled
+     * preview byte arrays (`<= 520px`) derived from the real original and real compressed output.
+     */
+    suspend fun previewCompressionWithVisuals(
+        item: CompressiblePhotoItem,
+        preset: PhotoCompressionPreset,
+        previewMaxPx: Int = 520,
+    ): PhotoBeforeAfterPreview? = withContext(ioDispatcher) {
+        currentCoroutineContext().ensureActive()
+        val uri = runCatching { Uri.parse(item.uriString) }.getOrNull() ?: return@withContext null
+        val encoded = encodePhotoToBytes(item, preset) ?: return@withContext null
+        val summary = PhotoCompressPolicy.computeSavings(item.sizeBytes, encoded.bytes.size.toLong())
+
+        val origThumb = decodeOrientedThumbBytes(uri, previewMaxPx)
+        val compThumb = decodeBytesThumbBytes(encoded.bytes, previewMaxPx)
+        PhotoBeforeAfterPreview(
+            summary = summary,
+            originalThumbBytes = origThumb,
+            compressedThumbBytes = compThumb,
+        )
     }
 
     /**
@@ -330,6 +355,86 @@ class PhotoCompressor @Inject constructor(
             null
         }
     }
+
+    private fun decodeOrientedThumbBytes(uri: Uri, maxPx: Int): ByteArray? {
+        val orientation = readExifOrientation(uri)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        val origW = bounds.outWidth
+        val origH = bounds.outHeight
+        if (origW <= 0 || origH <= 0) return null
+        var sample = 1
+        val maxSide = maxOf(origW, origH)
+        while ((maxSide / sample) > maxPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        var rotated: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            rotated = applyExifOrientation(decoded, orientation)
+            val dims = PhotoCompressPolicy.computeScaledDimensions(rotated.width, rotated.height, maxPx)
+            scaled = if (dims.width != rotated.width || dims.height != rotated.height) {
+                Bitmap.createScaledBitmap(rotated, dims.width, dims.height, true)
+            } else {
+                rotated
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            out.toByteArray()
+        } finally {
+            if (scaled != null && scaled !== rotated && scaled !== decoded) scaled.recycle()
+            if (rotated != null && rotated !== decoded) rotated.recycle()
+            decoded.recycle()
+        }
+    }
+
+    private fun decodeBytesThumbBytes(sourceBytes: ByteArray, maxPx: Int): ByteArray? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, bounds)
+        val origW = bounds.outWidth
+        val origH = bounds.outHeight
+        if (origW <= 0 || origH <= 0) return null
+        var sample = 1
+        val maxSide = maxOf(origW, origH)
+        while ((maxSide / sample) > maxPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, opts) ?: return null
+        var scaled: Bitmap? = null
+        return try {
+            val dims = PhotoCompressPolicy.computeScaledDimensions(decoded.width, decoded.height, maxPx)
+            scaled = if (dims.width != decoded.width || dims.height != decoded.height) {
+                Bitmap.createScaledBitmap(decoded, dims.width, dims.height, true)
+            } else {
+                decoded
+            }
+            val out = ByteArrayOutputStream()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                scaled.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, out)
+            } else {
+                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            out.toByteArray()
+        } finally {
+            if (scaled != null && scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+        }
+    }
+
+    data class PhotoBeforeAfterPreview(
+        val summary: CompressionSavingsSummary,
+        val originalThumbBytes: ByteArray?,
+        val compressedThumbBytes: ByteArray?,
+    )
 
     private data class EncodedPhoto(
         val bytes: ByteArray,

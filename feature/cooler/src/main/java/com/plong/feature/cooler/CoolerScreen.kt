@@ -2,6 +2,12 @@ package com.plong.feature.cooler
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,12 +29,14 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -50,9 +59,12 @@ import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
+import com.plong.core.designsystem.components.LiveStatusRadarDot
 import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.PlongPrimaryPillButton
 import com.plong.core.designsystem.components.RollingNumericText
+import com.plong.core.designsystem.motion.PlongMotionTokens
 import com.plong.core.designsystem.theme.PlongTheme
 import com.plong.engine.thermal.ActiveAppUsage
 import com.plong.engine.thermal.ThermalLevel
@@ -123,9 +135,40 @@ fun CoolerScreen(
             )
         }
 
+        val pullRefreshState = rememberPullToRefreshState()
+        val isPullVisible = state.isRefreshing || pullRefreshState.distanceFraction > 0.08f
+        val reducedMotion = PlongTheme.isReducedMotion
+        AnimatedVisibility(
+            visible = isPullVisible,
+            enter = fadeIn(PlongMotionTokens.enterSpec(reducedMotion)),
+            exit = fadeOut(PlongMotionTokens.exitSpec(reducedMotion)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (state.isRefreshing) "Memperbarui suhu..." else "Lepas untuk muat ulang",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = { viewModel.refreshActiveApps(isRefresh = true) },
+            state = pullRefreshState,
+            indicator = {},
             modifier = Modifier.weight(1f),
         ) {
             LazyColumn(
@@ -134,7 +177,10 @@ fun CoolerScreen(
             ) {
             // 1. Live Thermal Hero Card
             item(key = "thermal_hero") {
-                LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassSurface(
+                    tier = LiquidGlassTier.HERO,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -169,12 +215,21 @@ fun CoolerScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .clip(LiquidGlassPillShape)
                                     .background(statusColor.copy(alpha = 0.16f))
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                if (state.thermalLevel == ThermalLevel.HOT) {
+                                    LiveStatusRadarDot(
+                                        color = statusColor,
+                                        active = true,
+                                        dotSize = 6.dp,
+                                    )
+                                }
                                 Text(
                                     text = state.thermalLevel.label,
                                     style = MaterialTheme.typography.labelLarge,
@@ -337,7 +392,7 @@ fun CoolerScreen(
                 } else if (state.activeApps.isEmpty()) {
                     item(key = "cooler_empty") {
                         PlongEmptyStateCard(
-                            title = "Santai, nggak ada aplikasi boros aktif ✨",
+                            title = "Santai, nggak ada aplikasi boros aktif",
                             subtitle = "Aktivitas latar belakang perangkatmu sedang adem.",
                             actionLabel = "Cek Lagi",
                             onAction = { viewModel.refreshActiveApps() },
@@ -396,7 +451,10 @@ private fun ActiveAppRow(
     modifier: Modifier = Modifier,
 ) {
     val activeMinutes = (app.foregroundTimeMs / 60_000L).coerceAtLeast(1L)
-    LiquidGlassSurface(modifier = modifier.fillMaxWidth()) {
+    LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -436,6 +494,21 @@ private fun ThermalTrendSparkline(
     lineColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = PlongTheme.isReducedMotion
+    val drawProgress = androidx.compose.runtime.remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+    LaunchedEffect(samples.size, reducedMotion) {
+        if (reducedMotion) {
+            drawProgress.snapTo(1f)
+        } else {
+            drawProgress.snapTo(0f)
+            drawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
     Canvas(modifier = modifier) {
         if (samples.size < 2) return@Canvas
         val minVal = (samples.minOrNull() ?: 25f) - 1f
@@ -443,26 +516,33 @@ private fun ThermalTrendSparkline(
         val range = (maxVal - minVal).coerceAtLeast(2f)
         val stepX = size.width / (samples.size - 1).coerceAtLeast(1)
 
-        val path = Path()
+        val fullPath = Path()
         samples.forEachIndexed { index, temp ->
             val x = index * stepX
             val normalizedY = ((temp - minVal) / range).coerceIn(0f, 1f)
             val y = size.height - (normalizedY * size.height)
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            if (index == 0) fullPath.moveTo(x, y) else fullPath.lineTo(x, y)
         }
 
+        val progress = drawProgress.value.coerceIn(0f, 1f)
+        val segment = Path()
+        val measure = PathMeasure().apply { setPath(fullPath, false) }
+        measure.getSegment(0f, measure.length * progress, segment, true)
+
         drawPath(
-            path = path,
+            path = segment,
             color = lineColor,
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
         )
-        val lastTemp = samples.last()
-        val lastY = size.height - (((lastTemp - minVal) / range).coerceIn(0f, 1f) * size.height)
-        drawCircle(
-            color = lineColor,
-            radius = 4.dp.toPx(),
-            center = Offset(size.width, lastY),
-        )
+        if (progress > 0.92f) {
+            val lastTemp = samples.last()
+            val lastY = size.height - (((lastTemp - minVal) / range).coerceIn(0f, 1f) * size.height)
+            drawCircle(
+                color = lineColor,
+                radius = 4.dp.toPx(),
+                center = Offset(size.width, lastY),
+            )
+        }
     }
 }
 

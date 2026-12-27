@@ -138,7 +138,7 @@ fun TrashScreen(
                     state.items.isEmpty() -> {
                         item(key = "trash_empty") {
                             PlongEmptyStateCard(
-                                title = "Karantina lagi kosong nih ✨",
+                                title = "Karantina lagi kosong nih",
                                 subtitle = "File lokal & dokumen SAF yang kamu pindahkan ke Karantina akan muncul di sini sebelum terhapus otomatis.",
                             )
                         }

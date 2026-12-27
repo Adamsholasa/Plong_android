@@ -11,25 +11,32 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
@@ -49,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +65,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -73,6 +91,7 @@ import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
 import com.plong.core.designsystem.components.PlongEmptyStateCard
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
 import com.plong.core.designsystem.motion.tactilePress
@@ -457,6 +476,19 @@ fun CompressPhotosScreen(
                     }
                 }
 
+                // Interactive Before/After slider using downsampled real previews (RAM-safe, FR-28)
+                val origBytes = state.previewOriginalThumbBytes
+                val compBytes = state.previewCompressedThumbBytes
+                if (!state.isPreviewLoading && origBytes != null && compBytes != null) {
+                    BeforeAfterComparisonSlider(
+                        originalBytes = origBytes,
+                        compressedBytes = compBytes,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp),
+                    )
+                }
+
                 // Honest before vs after card
                 LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -566,6 +598,7 @@ private fun CompressPhotoRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
         modifier = modifier
             .fillMaxWidth()
             .tactilePress(interactionSource)
@@ -606,6 +639,136 @@ private fun CompressPhotoRow(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+    }
+}
+
+@Composable
+private fun BeforeAfterComparisonSlider(
+    originalBytes: ByteArray,
+    compressedBytes: ByteArray,
+    modifier: Modifier = Modifier,
+) {
+    var splitFraction by remember(originalBytes, compressedBytes) { mutableFloatStateOf(0.5f) }
+    var originalBitmap by remember(originalBytes) { mutableStateOf<Bitmap?>(null) }
+    var compressedBitmap by remember(compressedBytes) { mutableStateOf<Bitmap?>(null) }
+
+    DisposableEffect(originalBytes) {
+        val bmp = BitmapFactory.decodeByteArray(originalBytes, 0, originalBytes.size)
+        originalBitmap = bmp
+        onDispose {
+            if (originalBitmap === bmp) originalBitmap = null
+            bmp?.recycle()
+        }
+    }
+    DisposableEffect(compressedBytes) {
+        val bmp = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
+        compressedBitmap = bmp
+        onDispose {
+            if (compressedBitmap === bmp) compressedBitmap = null
+            bmp?.recycle()
+        }
+    }
+
+    val beforeBmp = originalBitmap
+    val afterBmp = compressedBitmap
+    if (beforeBmp == null || afterBmp == null) return
+
+    val dividerColor = MaterialTheme.colorScheme.primary
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics {
+                contentDescription = "Perbandingan foto sebelum dan sesudah kompresi. Geser ke kiri atau kanan."
+            }
+            .pointerInput(originalBytes, compressedBytes) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    splitFraction = (change.position.x / width).coerceIn(0.05f, 0.95f)
+                }
+            },
+    ) {
+        val totalWidthDp = maxWidth
+        // Full compressed image as base
+        Image(
+            bitmap = afterBmp.asImageBitmap(),
+            contentDescription = "Foto sesudah kompres",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Original clipped to left side of split handle
+        Image(
+            bitmap = beforeBmp.asImageBitmap(),
+            contentDescription = "Foto asli",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(LeftFractionClipShape(splitFraction)),
+        )
+
+        // Labels (high contrast scrims)
+        Text(
+            text = "Asli",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .clip(LiquidGlassPillShape)
+                .background(Color.Black.copy(alpha = 0.62f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Text(
+            text = "Kompres",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .clip(LiquidGlassPillShape)
+                .background(Color.Black.copy(alpha = 0.62f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+
+        // Divider line + drag handle
+        val handleX = totalWidthDp * splitFraction
+        Box(
+            modifier = Modifier
+                .offset(x = handleX - 1.dp)
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(Color.White.copy(alpha = 0.92f)),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = handleX - 16.dp)
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(dividerColor)
+                .border(2.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CompareArrows,
+                contentDescription = "Geser pembanding",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+private class LeftFractionClipShape(private val fraction: Float) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val clippedWidth = (size.width * fraction.coerceIn(0f, 1f))
+        return Outline.Rectangle(Rect(left = 0f, top = 0f, right = clippedWidth, bottom = size.height))
     }
 }
 

@@ -65,7 +65,9 @@ import com.plong.core.designsystem.components.HoldToConfirmButton
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
 import com.plong.core.designsystem.components.PlongEmptyStateCard
+import com.plong.core.designsystem.components.PlongSlidingSegmentedBar
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
 import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
@@ -237,47 +239,14 @@ fun SosmedScreen(
                 )
             }
 
-            // Segmented Platform Tabs (WhatsApp / Telegram)
-            LiquidGlassSurface(
-                shape = LiquidGlassPillShape,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    SocialPlatform.entries.forEach { platform ->
-                        val selected = state.activePlatform == platform
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(LiquidGlassPillShape)
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                                    },
-                                )
-                                .clickable { viewModel.selectPlatform(platform) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = platform.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                        }
-                    }
-                }
-            }
+            // Segmented Platform Tabs (WhatsApp / Telegram) — elastic sliding pill
+            PlongSlidingSegmentedBar(
+                labels = SocialPlatform.entries.map { it.label },
+                selectedIndex = SocialPlatform.entries.indexOf(state.activePlatform).coerceAtLeast(0),
+                onSelect = { index ->
+                    SocialPlatform.entries.getOrNull(index)?.let(viewModel::selectPlatform)
+                },
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -416,7 +385,7 @@ fun SosmedScreen(
                     } else if (visibleItems.isEmpty()) {
                         item(key = "sosmed_empty") {
                             PlongEmptyStateCard(
-                                title = "Bersih banget, HP kamu lagi enteng ✨",
+                                title = "Bersih banget, HP kamu lagi enteng",
                                 subtitle = if (state.isCurrentPlatformSafGranted) {
                                     "Tidak ada media ${state.activePlatform.label} yang cocok dengan filter ini."
                                 } else {
@@ -453,6 +422,7 @@ fun SosmedScreen(
         // Sticky Hold-to-Confirm Delete Bar (FR-07 / US-03)
         if (state.selectedIds.isNotEmpty()) {
             LiquidGlassSurface(
+                tier = LiquidGlassTier.HERO,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -554,6 +524,7 @@ private fun SocialMediaItemRow(
         androidx.compose.foundation.interaction.MutableInteractionSource()
     }
     LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
         modifier = modifier
             .fillMaxWidth()
             .tactilePress(interactionSource)

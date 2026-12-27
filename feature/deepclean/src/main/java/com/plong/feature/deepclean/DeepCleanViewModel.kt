@@ -560,7 +560,7 @@ class DeepCleanViewModel @Inject constructor(
                         "Menunggu konfirmasi hapus Android (${result.requiresUserConfirmationUris.size} media)..."
 
                     DeleteOperationState.SUCCESS ->
-                        "Plong! $reportedLabel (${result.deletedItemsCount} item) terverifikasi terhapus$statFsNote ✨"
+                        "Plong! $reportedLabel (${result.deletedItemsCount} item) terverifikasi terhapus$statFsNote"
 
                     DeleteOperationState.PARTIAL -> buildString {
                         if (result.deletedItemsCount > 0) {
@@ -661,7 +661,7 @@ class DeepCleanViewModel @Inject constructor(
                     resultMessage = if (opState == DeleteOperationState.PARTIAL) {
                         "$totalDeleted item berhasil dihapus setelah konfirmasi, sebagian lainnya gagal atau dilewati."
                     } else {
-                        "Plong! $totalDeleted item berhasil dihapus setelah konfirmasi sistem ✨"
+                        "Plong! $totalDeleted item berhasil dihapus setelah konfirmasi sistem"
                     },
                     errorMessage = null,
                 )

@@ -35,6 +35,8 @@ data class CompressPhotosUiState(
     val previewPhoto: CompressiblePhotoItem? = null,
     val isPreviewLoading: Boolean = false,
     val previewSummary: CompressionSavingsSummary? = null,
+    val previewOriginalThumbBytes: ByteArray? = null,
+    val previewCompressedThumbBytes: ByteArray? = null,
     val isCompressing: Boolean = false,
     val lastSavedOutcome: PhotoCompressionOutcome.SavedCopy? = null,
     val resultMessage: String? = null,
@@ -117,7 +119,14 @@ class CompressPhotosViewModel @Inject constructor(
 
     fun selectPreset(preset: PhotoCompressionPreset) {
         if (_uiState.value.selectedPreset == preset) return
-        _uiState.update { it.copy(selectedPreset = preset, previewSummary = null) }
+        _uiState.update {
+            it.copy(
+                selectedPreset = preset,
+                previewSummary = null,
+                previewOriginalThumbBytes = null,
+                previewCompressedThumbBytes = null,
+            )
+        }
         val active = _uiState.value.previewPhoto
         if (active != null) {
             loadPreview(active, preset)
@@ -129,6 +138,8 @@ class CompressPhotosViewModel @Inject constructor(
             it.copy(
                 previewPhoto = item,
                 previewSummary = null,
+                previewOriginalThumbBytes = null,
+                previewCompressedThumbBytes = null,
                 errorMessage = null,
             )
         }
@@ -141,6 +152,8 @@ class CompressPhotosViewModel @Inject constructor(
             it.copy(
                 previewPhoto = null,
                 previewSummary = null,
+                previewOriginalThumbBytes = null,
+                previewCompressedThumbBytes = null,
                 isPreviewLoading = false,
             )
         }
@@ -149,13 +162,22 @@ class CompressPhotosViewModel @Inject constructor(
     private fun loadPreview(item: CompressiblePhotoItem, preset: PhotoCompressionPreset) {
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
-            _uiState.update { it.copy(isPreviewLoading = true, previewSummary = null) }
+            _uiState.update {
+                it.copy(
+                    isPreviewLoading = true,
+                    previewSummary = null,
+                    previewOriginalThumbBytes = null,
+                    previewCompressedThumbBytes = null,
+                )
+            }
             try {
-                val summary = photoCompressor.previewCompression(item, preset)
+                val preview = photoCompressor.previewCompressionWithVisuals(item, preset)
                 _uiState.update {
                     it.copy(
                         isPreviewLoading = false,
-                        previewSummary = summary,
+                        previewSummary = preview?.summary,
+                        previewOriginalThumbBytes = preview?.originalThumbBytes,
+                        previewCompressedThumbBytes = preview?.compressedThumbBytes,
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -196,6 +218,8 @@ class CompressPhotosViewModel @Inject constructor(
                                 isCompressing = false,
                                 previewPhoto = null,
                                 previewSummary = null,
+                                previewOriginalThumbBytes = null,
+                                previewCompressedThumbBytes = null,
                                 lastSavedOutcome = outcome,
                                 resultMessage = "Salinan baru tersimpan: ${outcome.savedDisplayName} ($afterText, hemat $savedText / $percentText). Foto asli tetap aman.",
                                 errorMessage = null,

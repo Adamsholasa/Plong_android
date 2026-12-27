@@ -52,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import com.plong.core.designsystem.components.AuroraBackground
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
 import com.plong.core.designsystem.components.PlongLogo
 import com.plong.core.designsystem.motion.PlongMotionTokens
 import com.plong.core.designsystem.motion.tactilePress
@@ -293,6 +294,7 @@ private fun PlongGlassBottomBar(
     val reducedMotion = PlongTheme.isReducedMotion
 
     LiquidGlassSurface(
+        tier = LiquidGlassTier.HERO,
         shape = LiquidGlassPillShape,
         modifier = modifier.fillMaxWidth(),
     ) {

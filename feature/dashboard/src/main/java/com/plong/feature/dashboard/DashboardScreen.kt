@@ -71,6 +71,8 @@ import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
+import com.plong.core.designsystem.components.LiveStatusRadarDot
 import com.plong.core.designsystem.components.MorphCtaVisualState
 import com.plong.core.designsystem.components.MorphQuickCleanButton
 import com.plong.core.designsystem.components.PlongEmptyStateCard
@@ -225,6 +227,7 @@ fun DashboardScreen(
                 slideOutVertically(PlongMotionTokens.exitSpec(reducedMotion)) { -it / 2 },
         ) {
             LiquidGlassSurface(
+                tier = LiquidGlassTier.HERO,
                 shape = LiquidGlassPillShape,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,10 +240,9 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
+                    LiveStatusRadarDot(
                         color = MaterialTheme.colorScheme.primary,
+                        active = true,
                     )
                     Text(
                         text = if (state.scanPhase == QuickCleanPhase.SCANNING) {
@@ -438,7 +440,10 @@ private fun HeroStorageBentoCard(
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val activeColor = MaterialTheme.colorScheme.primary
 
-    LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassSurface(
+        tier = LiquidGlassTier.HERO,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -492,7 +497,7 @@ private fun HeroStorageBentoCard(
                         onClick = onRefresh,
                         enabled = !state.isRefreshing && state.scanPhase != QuickCleanPhase.SCANNING,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(44.dp)
                             .semantics { contentDescription = "Muat ulang penyimpanan" },
                     ) {
                         Icon(
@@ -692,7 +697,7 @@ private fun QuickCleanCtaCard(
         QuickCleanPhase.EMPTY -> {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlongEmptyStateCard(
-                    title = "Bersih banget, HP kamu lagi enteng ✨",
+                    title = "Bersih banget, HP kamu lagi enteng",
                     subtitle = "Nggak ada cache aman, APK bekas, atau file temp yang numpuk sekarang.",
                     actionLabel = "Scan Ulang",
                     onAction = onStartScan,
@@ -837,7 +842,7 @@ private fun QuickCleanCtaCard(
                                 isPartial ->
                                     "Selesai sebagian ($reportedLabel terverifikasi terhapus)"
                                 else ->
-                                    "Plong! $reportedLabel terverifikasi terhapus ✨"
+                                    "Plong! $reportedLabel terverifikasi terhapus"
                             }
                             Text(
                                 text = headline,
@@ -964,6 +969,7 @@ private fun QuickCleanItemRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
         modifier = modifier
             .fillMaxWidth()
             .tactilePress(interactionSource)

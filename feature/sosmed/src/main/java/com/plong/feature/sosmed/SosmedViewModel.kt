@@ -489,7 +489,7 @@ class SosmedViewModel @Inject constructor(
                         "Menunggu konfirmasi hapus Android (${result.requiresUserConfirmationUris.size} media ${state.activePlatform.label})..."
 
                     DeleteOperationState.SUCCESS ->
-                        "Plong! $deletedText media ${state.activePlatform.label} terverifikasi terhapus$statFsNote ✨"
+                        "Plong! $deletedText media ${state.activePlatform.label} terverifikasi terhapus$statFsNote"
 
                     DeleteOperationState.PARTIAL -> buildString {
                         if (result.deletedItemsCount > 0) {
@@ -589,7 +589,7 @@ class SosmedViewModel @Inject constructor(
                     resultMessage = if (opState == DeleteOperationState.PARTIAL) {
                         "$totalDeleted media ${current.activePlatform.label} berhasil dihapus setelah konfirmasi, sebagian gagal/dilewati."
                     } else {
-                        "Plong! $totalDeleted media ${current.activePlatform.label} berhasil dihapus setelah konfirmasi ✨"
+                        "Plong! $totalDeleted media ${current.activePlatform.label} berhasil dihapus setelah konfirmasi"
                     },
                     errorMessage = null,
                 )

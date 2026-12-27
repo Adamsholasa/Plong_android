@@ -376,7 +376,7 @@ fun DuplicatesScreen(
                         } else if (!state.isScanning && state.hasScannedExact) {
                             item(key = "exact_empty") {
                                 PlongEmptyStateCard(
-                                    title = "Tidak ada duplikat persis ✨",
+                                    title = "Tidak ada duplikat persis",
                                     subtitle = "Belum ditemukan file identik (> 1 KB) dengan hash SHA-256 yang sama.",
                                 )
                             }
@@ -402,7 +402,7 @@ fun DuplicatesScreen(
                         } else if (!state.isScanning && state.hasScannedVisual) {
                             item(key = "similar_empty") {
                                 PlongEmptyStateCard(
-                                    title = "Tidak ada foto mirip ✨",
+                                    title = "Tidak ada foto mirip",
                                     subtitle = "Galeri kamu cukup beragam — belum ada pasangan foto dengan kemiripan dHash tinggi.",
                                 )
                             }
@@ -428,7 +428,7 @@ fun DuplicatesScreen(
                         } else if (!state.isScanning && state.hasScannedVisual) {
                             item(key = "blurry_empty") {
                                 PlongEmptyStateCard(
-                                    title = "Tidak ada foto buram terdeteksi ✨",
+                                    title = "Tidak ada foto buram terdeteksi",
                                     subtitle = "Ambang Laplacian disetel konservatif agar foto bokeh lembut tidak salah ditandai.",
                                 )
                             }

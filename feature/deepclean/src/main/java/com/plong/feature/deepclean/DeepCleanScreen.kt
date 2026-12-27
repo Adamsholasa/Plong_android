@@ -58,7 +58,9 @@ import com.plong.core.designsystem.components.HoldToConfirmButton
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSkeletonRow
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.LiquidGlassTier
 import com.plong.core.designsystem.components.PlongEmptyStateCard
+import com.plong.core.designsystem.components.PlongSlidingSegmentedBar
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
 import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
@@ -357,49 +359,14 @@ fun DeepCleanScreen(
                 }
             }
 
-            // Category Tabs (File Besar / Folder Kosong / Residual)
-            LiquidGlassSurface(
-                shape = LiquidGlassPillShape,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    DeepCleanCategory.entries.forEach { category ->
-                        val selected = state.activeCategory == category
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(LiquidGlassPillShape)
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                                    },
-                                )
-                                .clickable { viewModel.selectCategory(category) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = category.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            // Category Tabs (File Besar / Folder Kosong / Residual) — elastic sliding pill
+            PlongSlidingSegmentedBar(
+                labels = DeepCleanCategory.entries.map { it.label },
+                selectedIndex = DeepCleanCategory.entries.indexOf(state.activeCategory).coerceAtLeast(0),
+                onSelect = { index ->
+                    DeepCleanCategory.entries.getOrNull(index)?.let(viewModel::selectCategory)
+                },
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -585,7 +552,7 @@ fun DeepCleanScreen(
                                 state.activeCategory.label.lowercase()
                             }
                             PlongEmptyStateCard(
-                                title = "Bersih banget, HP kamu lagi enteng ✨",
+                                title = "Bersih banget, HP kamu lagi enteng",
                                 subtitle = "Nggak ada $emptyLabel yang perlu dibuang saat ini.",
                                 actionLabel = "Scan Ulang",
                                 onAction = { viewModel.scan() },
@@ -611,6 +578,7 @@ fun DeepCleanScreen(
         // Sticky Hold-to-Confirm (1.2s) Delete Bar (FR-07)
         if (state.selectedIds.isNotEmpty()) {
             LiquidGlassSurface(
+                tier = LiquidGlassTier.HERO,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -664,6 +632,7 @@ private fun DeepCleanItemRow(
         androidx.compose.foundation.interaction.MutableInteractionSource()
     }
     LiquidGlassSurface(
+        tier = LiquidGlassTier.ROW,
         modifier = modifier
             .fillMaxWidth()
             .tactilePress(interactionSource)

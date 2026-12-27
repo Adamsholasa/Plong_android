@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -23,6 +24,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.plong.core.designsystem.theme.PlongTheme
+
+/**
+ * Visual & performance hierarchy tiers for Plong surfaces (antislop-ui R-10 / NFR-02):
+ * - [HERO]: Reserved for focal accents (Hero storage/thermal cards, Glass Bar, Dynamic Status Pill).
+ * - [CARD]: Sharp frosted surface with 1px specular border, no redundant blur render pass.
+ * - [ROW]: Lightweight Flat 2.0 surface for scrolling `LazyColumn` items to lock 60 fps on 4 GB RAM.
+ */
+enum class LiquidGlassTier {
+    HERO,
+    CARD,
+    ROW,
+}
 
 /**
  * Determines whether the device supports RenderEffect-backed glass blur smoothly.
@@ -100,29 +113,45 @@ fun AuroraBackground(
 }
 
 /**
- * Liquid Glass container with a crisp 1px specular highlight border.
+ * Liquid Glass container with a crisp 1px specular highlight border and tiered GPU cost.
  *
- * - On API 31+ (non-low-RAM), applies a bounded blur to the frosted backdrop layer only so
- *   foreground text remains sharp with >= 4.5:1 contrast.
- * - On API 26–30 or low-RAM devices, skips RenderEffect entirely and renders a lightweight
- *   frosted semi-transparent pearl surface to maintain 60 fps.
+ * - [LiquidGlassTier.HERO] on API 31+ (non-low-RAM) applies a bounded blur to the frosted
+ *   backdrop layer only so foreground text stays sharp with >= 4.5:1 contrast.
+ * - [LiquidGlassTier.CARD] and [LiquidGlassTier.ROW] skip redundant blur passes while preserving
+ *   hierarchy and 60 fps scrolling across Android 8–16.
  */
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = LiquidGlassCardShape,
     blurRadius: Dp = 14.dp,
+    tier: LiquidGlassTier = LiquidGlassTier.CARD,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = PlongTheme.colors
     val supportsBlur = LocalSupportsLiquidGlassBlur.current
     val onePixelBorder = with(LocalDensity.current) { 1f.toDp() }
-    val specularBrush = Brush.linearGradient(
-        colors = listOf(
-            colors.glassSpecularStart,
-            colors.glassSpecularEnd,
-        ),
-    )
+    val specularBrush = remember(
+        tier,
+        colors.glassSpecularStart,
+        colors.glassSpecularEnd,
+    ) {
+        if (tier == LiquidGlassTier.ROW) {
+            Brush.linearGradient(
+                colors = listOf(
+                    colors.glassSpecularEnd.copy(alpha = 0.85f),
+                    colors.glassSpecularEnd.copy(alpha = 0.35f),
+                ),
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    colors.glassSpecularStart,
+                    colors.glassSpecularEnd,
+                ),
+            )
+        }
+    }
 
     Box(
         modifier = modifier
@@ -133,15 +162,25 @@ fun LiquidGlassSurface(
                 shape = shape,
             ),
     ) {
-        val backdropModifier = if (supportsBlur && blurRadius > 0.dp) {
-            Modifier
-                .matchParentSize()
-                .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                .background(colors.glassSurface)
-        } else {
-            Modifier
-                .matchParentSize()
-                .background(colors.glassSurfaceFallback)
+        val backdropModifier = when {
+            tier == LiquidGlassTier.HERO && supportsBlur && blurRadius > 0.dp -> {
+                Modifier
+                    .matchParentSize()
+                    .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    .background(colors.glassSurface)
+            }
+
+            tier == LiquidGlassTier.ROW -> {
+                Modifier
+                    .matchParentSize()
+                    .background(colors.glassSurfaceFallback.copy(alpha = 0.86f))
+            }
+
+            else -> {
+                Modifier
+                    .matchParentSize()
+                    .background(colors.glassSurfaceFallback)
+            }
         }
 
         Box(modifier = backdropModifier)
