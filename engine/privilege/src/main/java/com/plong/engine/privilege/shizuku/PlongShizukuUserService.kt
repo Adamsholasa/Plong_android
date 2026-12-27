@@ -1,5 +1,6 @@
 package com.plong.engine.privilege.shizuku
 
+import android.util.Log
 import androidx.annotation.Keep
 import com.plong.core.common.safety.ProtectedPackagePolicy
 import kotlin.system.exitProcess
@@ -19,7 +20,14 @@ class PlongShizukuUserService : IPlongShizukuService.Stub() {
 
     override fun trimCaches(targetBytes: Long): Int {
         val safeBytes = targetBytes.coerceIn(1L, MAX_TRIM_BYTES)
-        return runCommandExitCode(arrayOf("pm", "trim-caches", safeBytes.toString()))
+        val cmd = arrayOf("pm", "trim-caches", safeBytes.toString())
+        val result = runCommand(cmd)
+        if (result.exitCode == 0) {
+            safeLogInfo("UserService trim-caches OK (exit=0, out='${result.output.take(240)}')")
+        } else {
+            safeLogWarn("UserService trim-caches FAILED (exit=${result.exitCode}, out='${result.output.take(400)}')")
+        }
+        return result.exitCode
     }
 
     override fun forceStop(packageName: String): Int {
@@ -67,32 +75,50 @@ class PlongShizukuUserService : IPlongShizukuService.Stub() {
         }
     }
 
-    private fun runCommandExitCode(command: Array<String>): Int {
+    private fun runCommandExitCode(command: Array<String>): Int = runCommand(command).exitCode
+
+    private fun runCommand(command: Array<String>): CommandOutcome {
         return try {
             val process = ProcessBuilder(*command)
                 .redirectErrorStream(true)
                 .start()
-            process.inputStream.bufferedReader().use { it.readText() }
-            process.waitFor()
-        } catch (_: Throwable) {
-            -1
+            val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val code = process.waitFor()
+            CommandOutcome(exitCode = code, output = text)
+        } catch (t: Throwable) {
+            safeLogWarn("UserService command exception for ${command.joinToString(" ")}: ${t.javaClass.simpleName}: ${t.message}")
+            CommandOutcome(exitCode = -1, output = "${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
-    private fun runCommandOutput(command: Array<String>): String? {
-        return try {
-            val process = ProcessBuilder(*command)
-                .redirectErrorStream(true)
-                .start()
-            val text = process.inputStream.bufferedReader().use { it.readText() }
-            val code = process.waitFor()
-            if (code == 0) text.trim() else null
+    private fun safeLogInfo(message: String) {
+        try {
+            Log.i(TAG, message)
         } catch (_: Throwable) {
-            null
+            // Ignore in plain JVM tests without Android Log stub.
         }
+    }
+
+    private fun safeLogWarn(message: String) {
+        try {
+            Log.w(TAG, message)
+        } catch (_: Throwable) {
+            // Ignore in plain JVM tests without Android Log stub.
+        }
+    }
+
+    private data class CommandOutcome(
+        val exitCode: Int,
+        val output: String,
+    )
+
+    private fun runCommandOutput(command: Array<String>): String? {
+        val outcome = runCommand(command)
+        return if (outcome.exitCode == 0) outcome.output else null
     }
 
     private companion object {
+        const val TAG = "PlongShizuku"
         const val MAX_TRIM_BYTES = 999_999_999_999L
         const val EXIT_CODE_BLOCKED_PROTECTED = -10
         const val EXIT_CODE_UNVERIFIABLE = -11

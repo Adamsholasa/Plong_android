@@ -391,12 +391,26 @@ class DashboardViewModel @Inject constructor(
                         )
                     }
                 } else {
+                    val honestError = when (result.cacheTrimFailureReason) {
+                        com.plong.engine.privilege.CacheTrimFailureReason.SHIZUKU_UNAVAILABLE_OR_DENIED ->
+                            "Shizuku sedang tidak siap atau izin Binder dicabut. Plong kembali ke Mode Standar."
+                        com.plong.engine.privilege.CacheTrimFailureReason.SHIZUKU_BIND_FAILED ->
+                            "Layanan Shizuku gagal terhubung (bind gagal). Coba buka aplikasi Shizuku lalu pastikan tidak dibekukan sistem."
+                        com.plong.engine.privilege.CacheTrimFailureReason.SHIZUKU_BIND_TIMEOUT ->
+                            "Layanan Shizuku timeout (>8 detik) saat menyiapkan proses. Coba buka aplikasi Shizuku dulu lalu ulangi."
+                        com.plong.engine.privilege.CacheTrimFailureReason.SHIZUKU_COMMAND_FAILED -> {
+                            val codeSuffix = result.cacheTrimExitCode?.let { " (kode $it)" }.orEmpty()
+                            "Perintah trim cache sistem gagal dijalankan lewat Shizuku$codeSuffix."
+                        }
+                        com.plong.engine.privilege.CacheTrimFailureReason.NONE ->
+                            result.cacheTrimFailureNote ?: "Gagal menjalankan trim cache sistem via Shizuku."
+                    }
                     _uiState.update {
                         it.copy(
                             storageInfo = updatedStorage,
                             scanPhase = QuickCleanPhase.ERROR,
                             deleteOperationState = DeleteOperationState.FAILED,
-                            errorMessage = "Shizuku sedang tidak siap atau izin dicabut. Plong kembali ke Mode Standar.",
+                            errorMessage = honestError,
                             errorShakeTrigger = it.errorShakeTrigger + 1,
                         )
                     }

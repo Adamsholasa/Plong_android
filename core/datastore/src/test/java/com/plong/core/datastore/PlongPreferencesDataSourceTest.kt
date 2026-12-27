@@ -32,6 +32,8 @@ class PlongPreferencesDataSourceTest {
         assertNull(prefs.waSafTreeUri)
         assertNull(prefs.tgSafTreeUri)
         assertFalse(prefs.hasSeenOemTips)
+        assertFalse(prefs.hasCompletedOnboarding)
+        assertEquals(PlongPreferences.THEME_SYSTEM, prefs.themeMode)
         assertEquals(0L, prefs.updatedAt)
     }
 
@@ -46,6 +48,8 @@ class PlongPreferencesDataSourceTest {
         dataSource.setWaSafTreeUri("content://tree/wa")
         dataSource.setTgSafTreeUri("content://tree/tg")
         dataSource.setHasSeenOemTips(true)
+        dataSource.setHasCompletedOnboarding(true)
+        dataSource.setThemeMode("dark")
 
         val prefs = dataSource.preferencesFlow.first()
         assertTrue(prefs.isShizukuEnabled)
@@ -55,6 +59,8 @@ class PlongPreferencesDataSourceTest {
         assertEquals("content://tree/wa", prefs.waSafTreeUri)
         assertEquals("content://tree/tg", prefs.tgSafTreeUri)
         assertTrue(prefs.hasSeenOemTips)
+        assertTrue(prefs.hasCompletedOnboarding)
+        assertEquals(PlongPreferences.THEME_DARK, prefs.themeMode)
         assertTrue(prefs.updatedAt > 0L)
     }
 
@@ -62,6 +68,12 @@ class PlongPreferencesDataSourceTest {
     fun setLargeFileThresholdMb_rejectsInvalidOption() = runTest {
         val dataSource = createDataSource(this)
         dataSource.setLargeFileThresholdMb(75)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun setThemeMode_rejectsInvalidOption() = runTest {
+        val dataSource = createDataSource(this)
+        dataSource.setThemeMode("SEPIA")
     }
 
     private fun createDataSource(scope: TestScope): PlongPreferencesDataSource {

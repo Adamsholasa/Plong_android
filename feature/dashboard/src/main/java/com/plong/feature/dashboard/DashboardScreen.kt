@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +74,7 @@ import com.plong.core.designsystem.components.LiquidGlassSurface
 import com.plong.core.designsystem.components.MorphCtaVisualState
 import com.plong.core.designsystem.components.MorphQuickCleanButton
 import com.plong.core.designsystem.components.PlongEmptyStateCard
+import com.plong.core.designsystem.components.PlongLogo
 import com.plong.core.designsystem.components.PlongPrimaryPillButton
 import com.plong.core.designsystem.components.RollingNumericText
 import com.plong.core.designsystem.components.SafetyReassuranceBadge
@@ -183,17 +186,23 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
-                Text(
-                    text = "Plong",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "100% Offline • Tanpa Iklan",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PlongLogo(size = 36.dp, contentDescription = "Logo Plong")
+                Column {
+                    Text(
+                        text = "Plong",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "100% Offline • Tanpa Iklan",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             IconButton(
                 onClick = onOpenSettings,
@@ -252,9 +261,39 @@ fun DashboardScreen(
             }
         }
 
+        val pullRefreshState = rememberPullToRefreshState()
+        val isPullVisible = state.isRefreshing || pullRefreshState.distanceFraction > 0.08f
+        AnimatedVisibility(
+            visible = isPullVisible,
+            enter = fadeIn(PlongMotionTokens.enterSpec(reducedMotion)),
+            exit = fadeOut(PlongMotionTokens.exitSpec(reducedMotion)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (state.isRefreshing) "Memperbarui penyimpanan..." else "Lepas untuk muat ulang",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = viewModel::refreshAll,
+            state = pullRefreshState,
+            indicator = {},
             modifier = Modifier.weight(1f),
         ) {
             LazyColumn(
@@ -273,7 +312,10 @@ fun DashboardScreen(
                             )
                         }
                     } else {
-                        HeroStorageBentoCard(state = state)
+                        HeroStorageBentoCard(
+                            state = state,
+                            onRefresh = viewModel::refreshAll,
+                        )
                     }
                 }
 
@@ -373,7 +415,10 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HeroStorageBentoCard(state: DashboardUiState) {
+private fun HeroStorageBentoCard(
+    state: DashboardUiState,
+    onRefresh: () -> Unit,
+) {
     val freeSplit = remember(state.storageInfo.availableBytes) {
         ByteSizeFormatter.formatSplit(state.storageInfo.availableBytes)
     }
@@ -433,11 +478,31 @@ private fun HeroStorageBentoCard(state: DashboardUiState) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "Ruang Kosong Tersedia",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Ruang Kosong Tersedia",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !state.isRefreshing && state.scanPhase != QuickCleanPhase.SCANNING,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .semantics { contentDescription = "Muat ulang penyimpanan" },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Muat ulang",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

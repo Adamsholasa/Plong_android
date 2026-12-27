@@ -120,6 +120,10 @@ data class CleanupExecutionResult(
     val manualAppInfoHint: Boolean = false,
     val failedTargetNames: List<String> = emptyList(),
     val unsupportedNonMediaCount: Int = 0,
+    val cacheTrimFailureReason: com.plong.engine.privilege.CacheTrimFailureReason =
+        com.plong.engine.privilege.CacheTrimFailureReason.NONE,
+    val cacheTrimExitCode: Int? = null,
+    val cacheTrimFailureNote: String? = null,
 ) {
     val storageMeasurement: StorageMeasurementSummary
         get() = StorageMeasurementSummary(

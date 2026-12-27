@@ -52,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import com.plong.core.designsystem.components.AuroraBackground
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.PlongLogo
 import com.plong.core.designsystem.motion.PlongMotionTokens
 import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
@@ -60,18 +61,22 @@ import com.plong.feature.dashboard.DashboardScreen
 import com.plong.feature.deepclean.DeepCleanScreen
 import com.plong.feature.settings.HistoryScreen
 import com.plong.feature.settings.OemTipsScreen
+import com.plong.feature.settings.OnboardingScreen
+import com.plong.feature.settings.PermissionsScreen
 import com.plong.feature.settings.SettingsScreen
 import com.plong.feature.settings.ShizukuGuideScreen
 import com.plong.feature.settings.WhitelistScreen
 import com.plong.feature.sosmed.SosmedScreen
 
 object PlongRoutes {
+    const val ONBOARDING = "onboarding"
     const val DASHBOARD = "dashboard"
     const val SOSMED = "sosmed"
     const val DEEP_CLEAN = "deepclean"
     const val COOLER = "cooler"
     const val SETTINGS = "settings"
     const val SETTINGS_SHIZUKU = "settings/shizuku"
+    const val SETTINGS_PERMISSIONS = "settings/permissions"
     const val SETTINGS_WHITELIST = "settings/whitelist"
     const val SETTINGS_HISTORY = "settings/history"
     const val SETTINGS_OEM_TIPS = "settings/oem-tips"
@@ -90,10 +95,27 @@ private enum class GlassNavTab(
 
 @Composable
 fun PlongAppRoot(
+    isPreferencesLoaded: Boolean = true,
+    hasCompletedOnboarding: Boolean = true,
     navController: NavHostController = rememberNavController(),
 ) {
+    if (!isPreferencesLoaded) {
+        AuroraBackground {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlongLogo(size = 88.dp)
+            }
+        }
+        return
+    }
+
+    val startDestination = remember {
+        if (hasCompletedOnboarding) PlongRoutes.DASHBOARD else PlongRoutes.ONBOARDING
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: PlongRoutes.DASHBOARD
+    val currentRoute = backStackEntry?.destination?.route ?: startDestination
     val showGlassBar = GlassNavTab.entries.any { it.route == currentRoute }
     val reducedMotion = PlongTheme.isReducedMotion
 
@@ -115,7 +137,7 @@ fun PlongAppRoot(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = PlongRoutes.DASHBOARD,
+                startDestination = startDestination,
                 enterTransition = {
                     if (reducedMotion) {
                         fadeIn(PlongMotionTokens.enterSpec(reducedMotion = true))
@@ -146,6 +168,16 @@ fun PlongAppRoot(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
+                composable(PlongRoutes.ONBOARDING) {
+                    OnboardingScreen(
+                        onFinished = {
+                            navController.navigate(PlongRoutes.DASHBOARD) {
+                                popUpTo(PlongRoutes.ONBOARDING) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
                 composable(PlongRoutes.DASHBOARD) {
                     DashboardScreen(
                         onOpenSosmed = { navigateToTab(PlongRoutes.SOSMED) },
@@ -167,9 +199,16 @@ fun PlongAppRoot(
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenShizukuGuide = { navController.navigate(PlongRoutes.SETTINGS_SHIZUKU) },
+                        onOpenPermissions = { navController.navigate(PlongRoutes.SETTINGS_PERMISSIONS) },
                         onOpenWhitelist = { navController.navigate(PlongRoutes.SETTINGS_WHITELIST) },
                         onOpenHistory = { navController.navigate(PlongRoutes.SETTINGS_HISTORY) },
                         onOpenOemTips = { navController.navigate(PlongRoutes.SETTINGS_OEM_TIPS) },
+                    )
+                }
+                composable(PlongRoutes.SETTINGS_PERMISSIONS) {
+                    PermissionsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenShizukuGuide = { navController.navigate(PlongRoutes.SETTINGS_SHIZUKU) },
                     )
                 }
                 composable(PlongRoutes.SETTINGS_SHIZUKU) {

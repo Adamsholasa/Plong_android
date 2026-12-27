@@ -1,14 +1,14 @@
 # PROGRESS.md — Plong
 
-> **Terakhir diperbarui:** 24 Desember 2026 | **Acuan:** `prd.md` & `AGENTS.md`
+> **Terakhir diperbarui:** 27 Desember 2026 | **Acuan:** `prd.md` & `AGENTS.md`
 > **Catatan buat AI:** Baca dulu bagian **Status Sekarang** sebelum mulai kerja, dan selalu tulis laporan perkembangan di sini pakai Bahasa Indonesia sehari-hari yang santai serta gampang dipahami.
 
 ## Status Sekarang
 
-* **Tahap Sekarang:** `Penguatan Keamanan Kode v1.0 Tuntas Semua (Tahap 0–6 Beres!)`
-* **Kerjaan Terakhir yang Beres:** `Commit Tahap 3 (1470ab2), lengkapi seluruh 20 skenario uji keamanan wajib (90/90 tes lulus), perketat aturan R8 full mode untuk Shizuku UserService & enum database, audit manifest gabungan rilis (0 izin internet/semua file), dan selesaikan laporan akhir di SECURITY_HARDENING_REPORT.md`
-* **Langkah Selanjutnya:** `Uji langsung APK rilis di HP fisik (Android 8–15, Xiaomi/Infinix/Oppo) pakai checklist di SECURITY_HARDENING_REPORT.md dan docs/QA_CHECKLIST.md sebelum mulai rencana fitur versi 2`
-* **Status Pengecekan:** `[x] testDebugUnitTest (90/90 lulus)` | `[x] lintDebug (0 error)` | `[x] assembleDebug (19 MB)` | `[x] assembleRelease (1,7 MB)` | `[x] Audit R8 & Manifest Rilis`
+* **Tahap Sekarang:** `Plong v2 — Wave 2.1 (Sub-Phase 2.1A Beres & Teruji di HP Asli!)`
+* **Kerjaan Terakhir yang Beres:** `Selesaikan Sub-Phase 2.1A: pasang logo utama WebP transparan + adaptive icon, tambah tema manual (Sistem/Terang/Gelap) dengan transisi halus (mati di API < 31 / reduced motion), buat layar Onboarding 3 langkah, buat layar Pusat Izin (auto-refresh ON_RESUME), rapikan ikon refresh Beranda agar tidak menimpa angka GB, dan tambah fallback ShizukuBinderWrapper (SHELL_COMMAND_TRANSACTION) supaya Shizuku tetap jalan mulus di Android 16 (terbukti bersihkan +2,68 GB cache asli di Infinix X6873)`
+* **Langkah Selanjutnya:** `Susun rencana & tunggu persetujuan untuk Sub-Phase 2.1B (Migrasi Room v1→v2, Engine Karantina lokal + WorkManager 24 jam, dan pre-scan proteksi SafeRecursiveDirectoryDeleter)`
+* **Status Pengecekan:** `[x] lintDebug 12 modul (0 error)` | `[x] assembleDebug (18,12 MB)` | `[x] Tes HP Infinix X6873 Android 16 (+2,68 GB cache asli via ShizukuBinderWrapper)` | `[x] Unit test 2.1A lulus (88/93 lulus; 5 gagal khusus Windows di :engine:privilege v1.0)`
 
 ## Perkembangan per Tahap
 
@@ -43,9 +43,14 @@ Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 * [x] `3.1` Poles animasi halus: tombol **"Gas Sikat!"** berubah jadi **"Lagi nyapu..."** lalu centang tergambar + percikan singkat `360ms` → **"Mantap, Kelar!"**, angka bergulir per digit, tombol membal saat ditekan, tahan `1,2 detik` yang surut balik kalau dilepas, kartu bergetar singkat saat izin ditolak, tampilan muat bergelombang (skeleton), bilah navigasi kaca meluncur mulus, Undo di Whitelist, dan tarik layar untuk muat ulang
 * [x] `3.2` Mode tampilan kaca ringan untuk Android 8–11 & HP RAM kecil, patuh penuh saat animasi HP dimatikan, pengecekan kode tanpa error, ukuran APK rilis R8 cuma **1,7 MB** (jauh di bawah batas `15 MB`), audit keamanan izin & pemrosesan latar tuntas, serta panduan uji manual di `docs/QA_CHECKLIST.md`
 
-### Phase 4 – Rencana Versi 2 (Nanti Dulu, Jangan Dikerjakan Sekarang)
+### Wave 2.1 – Fondasi UX v2 & Karantina (`FR-23`, `FR-24`, `FR-25`)
 
-* [ ] Pilihan ganti tema manual Terang / Gelap / Ikut Sistem
+* [x] `2.1A` Tema manual (Sistem / Terang / Gelap + transisi halus), Onboarding 3 langkah, Pusat Izin (`ON_RESUME`), logo utama WebP transparan + adaptive icon, rapikan ikon refresh Beranda, dan fallback `ShizukuBinderWrapper` untuk bug Android 16 (`LoadedApk.makeApplicationInner`)
+* [ ] `2.1B` Migrasi Room v1→v2 (`quarantine_items` + `MIGRATION_1_2`), `trashRetentionDays`, Engine Karantina lokal + `WorkManager` 24 jam, dan pre-scan proteksi `SafeRecursiveDirectoryDeleter`
+* [ ] `2.1C` UI Karantina (`settings/trash`), `MediaStore.createTrashRequest` API 30+, update `prd.md`, audit rilis R8 & manifest, dan `WAVE_2_1_REPORT.md`
+
+### Phase 4 – Rencana Versi 2 Lainnya (Nanti Dulu, Jangan Dikerjakan Sekarang)
+
 * [ ] Pencari foto kembar & buram secara offline
 * [ ] Pembeku aplikasi otomatis
 * [ ] Peta visual penyimpanan (Treemap)
@@ -85,3 +90,4 @@ Tanda: `[ ]` Belum mulai · `[/]` Lagi dikerjakan · `[x]` Beres & sudah dicek
 | `24 Des 2026` | `Penguatan Keamanan Tahap 2 (P1: 2B–2F)` | Commit Tahap 1 (`709c910`), tambah penghapusan folder rekursif aman per anak + cek ulang edge-case Whitelist, pisahkan konfirmasi hapus MediaStore media vs non-media di Dashboard/Deep Clean/Sosmed dengan status operasi jelas, hilangkan suhu palsu `30°C` jadi `--.-°C` + status tidak tersedia, rapikan izin Android 8–15 (`READ_MEDIA_VISUAL_USER_SELECTED`) + panduan Restricted Settings di Pendingin & Tips HP, rapikan status riwayat Force Stop (`ACTION_OPENED`/`STOP_CONFIRMED`/`STOP_FAILED`/`STOP_UNKNOWN`) tanpa ubah versi database, lalu tulis `PHASE_2_REPORT.md` | **81/81 tes unit lulus** (25 tes baru), `lintDebug` 0 error, `assembleDebug` (19 MB) & `assembleRelease` (**1,7 MB**) sukses, izin manifest rilis bersih | Tunggu persetujuan pemilik proyek sebelum lanjut ke Tahap 3 |
 | `24 Des 2026` | `Penguatan Keamanan Tahap 3 (3A–3C & P2)` | Commit Tahap 2 (`2bf3920`), pisahkan angka estimasi awal vs byte terverifikasi terhapus vs delta ruang kosong StatFs di semua pemindai, refresh otomatis status Shizuku saat kembali ke layar Beranda/Pendingin/Pengaturan, cegah pembatalan scan tertelan di `runCatching` + tambah status `UNKNOWN`, tambah tombol trim cache Shizuku di Beranda kosong, tambah tombol Hentikan Semua (khusus Shizuku) di Pendingin, hapus fungsi nganggur, tambah kartu Transparansi Izin & Privasi di Pengaturan, lalu tulis `PHASE_3_REPORT.md` | **86/86 tes unit lulus** (5 tes baru), `lintDebug` 0 error, `assembleDebug` sukses | Tunggu persetujuan pemilik proyek sebelum masuk Tahap 4–6 |
 | `24 Des 2026` | `Penguatan Keamanan Tahap 4–6 (Penutup v1.0)` | Commit Tahap 3 (`1470ab2`), lengkapi seluruh 20 skenario uji keamanan wajib (+4 tes baru), perketat aturan R8 full mode untuk Shizuku UserService & enum Room, audit ulang manifest gabungan rilis (nol izin internet/semua file/AccessibilityService), lalu tulis laporan akhir `SECURITY_HARDENING_REPORT.md` | **90/90 tes unit lulus**, `lintDebug` 0 error, `assembleDebug` (19 MB) & `assembleRelease` (**1,7 MB**) sukses, R8 mapping & manifest rilis bersih | Siap uji langsung di HP fisik sebelum masuk versi 2 |
+| `27 Des 2026` | `Wave 2.1 — Sub-Phase 2.1A` | Pasang logo utama WebP transparan (`plong_logo.webp` 33,6 KB + adaptive foreground 14,6 KB), tambah tema manual (`SYSTEM/LIGHT/DARK`) + transisi halus (mati di API < 31 / reduced motion), buat layar Onboarding 3 langkah & Pusat Izin (`ON_RESUME`), rapikan ikon refresh Beranda agar tidak menimpa angka `GB`, serta tambah fallback resmi `ShizukuBinderWrapper` (`SHELL_COMMAND_TRANSACTION`) untuk mengatasi crash `LoadedApk.makeApplicationInner` pada Shizuku Android 16 | `lintDebug` 0 error, `assembleDebug` (18,12 MB), teruji langsung di **Infinix X6873 (Android 16)**: cold start **0,86 detik**, Shizuku sukses bersihkan **+2,68 GB** cache asli (`66,24 → 69,03 GB`). Catatan tes lokal Windows: 88/93 lulus (5 gagal khusus NTFS/symlink di `:engine:privilege` v1.0) | Lanjut susun rencana & eksekusi **Sub-Phase 2.1B** |

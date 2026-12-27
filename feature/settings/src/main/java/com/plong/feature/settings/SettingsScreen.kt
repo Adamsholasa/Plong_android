@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +27,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,15 +58,18 @@ import com.plong.core.common.format.ByteSizeFormatter
 import com.plong.core.designsystem.components.ErrorShakeContainer
 import com.plong.core.designsystem.components.LiquidGlassPillShape
 import com.plong.core.designsystem.components.LiquidGlassSurface
+import com.plong.core.designsystem.components.PlongLogo
 import com.plong.core.designsystem.motion.PlongMotionTokens
 import com.plong.core.designsystem.motion.tactilePress
 import com.plong.core.designsystem.theme.PlongTheme
+import com.plong.core.designsystem.theme.PlongThemeMode
 import com.plong.engine.privilege.shizuku.ShizukuAvailability
 
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenShizukuGuide: () -> Unit,
+    onOpenPermissions: () -> Unit,
     onOpenWhitelist: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenOemTips: () -> Unit,
@@ -167,6 +173,24 @@ fun SettingsScreen(
                 }
             }
 
+            // 1b. Manual Theme Selector (FR-24: Sistem | Terang | Gelap)
+            item(key = "theme_selector_card") {
+                ThemeModeSelectorCard(
+                    selectedMode = state.themeMode,
+                    onSelectMode = viewModel::onSelectThemeMode,
+                )
+            }
+
+            // 1c. Permissions Center Navigation Card (FR-23)
+            item(key = "nav_permissions") {
+                SettingsMenuCard(
+                    icon = Icons.Rounded.VerifiedUser,
+                    title = "Pusat Izin",
+                    subtitle = "Cek status izin media, akses penggunaan, SAF sosmed & Shizuku",
+                    onClick = onOpenPermissions,
+                )
+            }
+
             // 2. Whitelist Navigation Card
             item(key = "nav_whitelist") {
                 SettingsMenuCard(
@@ -235,18 +259,25 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Required Offline Footer Info
+            // 6. Required Offline Footer Info with Brand Logo
             item(key = "footer_info") {
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "100% Offline • Tanpa Iklan • v1.0",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp),
-                )
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlongLogo(size = 24.dp, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "100% Offline • Tanpa Iklan • v1.0",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -441,6 +472,112 @@ internal fun PlongSquashToggle(
                     },
                 ),
         )
+    }
+}
+
+@Composable
+private fun ThemeModeSelectorCard(
+    selectedMode: PlongThemeMode,
+    onSelectMode: (PlongThemeMode) -> Unit,
+) {
+    val options = PlongThemeMode.entries
+    val selectedIndex = options.indexOf(selectedMode).coerceAtLeast(0)
+    val reducedMotion = PlongTheme.isReducedMotion
+
+    LiquidGlassSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Tampilan Tema",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column {
+                    Text(
+                        text = "Tampilan Tema",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Pilih ikut sistem, terang, atau gelap kapan saja",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(LiquidGlassPillShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    .padding(4.dp),
+            ) {
+                val segmentWidth = maxWidth / options.size
+                val indicatorOffset by animateDpAsState(
+                    targetValue = segmentWidth * selectedIndex,
+                    animationSpec = PlongMotionTokens.springOrReducedFade(
+                        reducedMotion = reducedMotion,
+                        springSpec = PlongMotionTokens.expressiveSpring(),
+                    ),
+                    label = "ThemeModeIndicatorOffset",
+                )
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(segmentWidth)
+                        .height(38.dp)
+                        .clip(LiquidGlassPillShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    options.forEach { mode ->
+                        val selected = mode == selectedMode
+                        val interactionSource = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(LiquidGlassPillShape)
+                                .tactilePress(interactionSource)
+                                .semantics {
+                                    role = Role.RadioButton
+                                    contentDescription = "Tema ${mode.label}"
+                                }
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { onSelectMode(mode) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

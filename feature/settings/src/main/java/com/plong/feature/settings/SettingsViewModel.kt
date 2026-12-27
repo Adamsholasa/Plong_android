@@ -8,6 +8,7 @@ import com.plong.core.common.oem.OemDetector
 import com.plong.core.common.oem.OemType
 import com.plong.core.database.dao.CleanupHistoryDao
 import com.plong.core.datastore.PlongPreferencesDataSource
+import com.plong.core.designsystem.theme.PlongThemeMode
 import com.plong.engine.privilege.PrivilegeEngine
 import com.plong.engine.privilege.PrivilegeMode
 import com.plong.engine.privilege.shizuku.ShizukuAvailability
@@ -26,6 +27,7 @@ data class SettingsUiState(
     val isShizukuToggleEnabled: Boolean = false,
     val shizukuAvailability: ShizukuAvailability = ShizukuAvailability.NOT_INSTALLED,
     val activeEngineMode: PrivilegeMode = PrivilegeMode.STANDARD,
+    val themeMode: PlongThemeMode = PlongThemeMode.SYSTEM,
     val whitelistCount: Int = 0,
     val totalBytesFreed: Long = 0L,
     val detectedOem: OemType = OemDetector.detectCurrent(),
@@ -60,6 +62,7 @@ class SettingsViewModel @Inject constructor(
             ) { prefs, shizukuStatus, engineMode, totalFreed ->
                 SettingsCombinedSnapshot(
                     isShizukuEnabled = prefs.isShizukuEnabled,
+                    themeMode = PlongThemeMode.fromPreferenceValue(prefs.themeMode),
                     whitelistCount = prefs.whitelistUris.size + prefs.whitelistPackages.size,
                     shizukuAvailability = shizukuStatus,
                     activeEngineMode = engineMode,
@@ -69,6 +72,7 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(
                         isShizukuToggleEnabled = snap.isShizukuEnabled,
+                        themeMode = snap.themeMode,
                         shizukuAvailability = snap.shizukuAvailability,
                         activeEngineMode = snap.activeEngineMode,
                         whitelistCount = snap.whitelistCount,
@@ -200,6 +204,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun onSelectThemeMode(mode: PlongThemeMode) {
+        viewModelScope.launch {
+            preferencesDataSource.setThemeMode(mode.preferenceValue)
+        }
+    }
+
     fun dismissShizukuDialog() {
         _uiState.update { it.copy(showShizukuGuideDialog = false) }
     }
@@ -208,6 +218,7 @@ class SettingsViewModel @Inject constructor(
 
     private data class SettingsCombinedSnapshot(
         val isShizukuEnabled: Boolean,
+        val themeMode: PlongThemeMode,
         val whitelistCount: Int,
         val shizukuAvailability: ShizukuAvailability,
         val activeEngineMode: PrivilegeMode,

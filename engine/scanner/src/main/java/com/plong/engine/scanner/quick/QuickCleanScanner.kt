@@ -275,6 +275,9 @@ class QuickCleanScanner @Inject constructor(
             cacheTrimDeltaBytes = if (ranShizuku) trimResult.bytesFreed else 0L,
             status = status,
             manualAppInfoHint = trimResult.requiresManualAppInfo,
+            cacheTrimFailureReason = trimResult.failureReason,
+            cacheTrimExitCode = trimResult.commandExitCode,
+            cacheTrimFailureNote = if (!ranShizuku) trimResult.summaryNote else null,
         )
     }
 

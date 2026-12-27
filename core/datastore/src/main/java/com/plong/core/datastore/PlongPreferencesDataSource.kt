@@ -42,6 +42,14 @@ class PlongPreferencesDataSource @Inject constructor(
                 PlongPreferences.DEFAULT_LARGE_FILE_THRESHOLD_MB
             }
 
+            val rawThemeMode = prefs[Keys.THEME_MODE]?.trim()?.uppercase()
+                ?: PlongPreferences.DEFAULT_THEME_MODE
+            val normalizedThemeMode = if (rawThemeMode in PlongPreferences.ALLOWED_THEME_MODES) {
+                rawThemeMode
+            } else {
+                PlongPreferences.DEFAULT_THEME_MODE
+            }
+
             PlongPreferences(
                 isShizukuEnabled = prefs[Keys.IS_SHIZUKU_ENABLED]
                     ?: PlongPreferences.DEFAULT_SHIZUKU_ENABLED,
@@ -52,6 +60,9 @@ class PlongPreferencesDataSource @Inject constructor(
                 tgSafTreeUri = prefs[Keys.TG_SAF_TREE_URI],
                 hasSeenOemTips = prefs[Keys.HAS_SEEN_OEM_TIPS]
                     ?: PlongPreferences.DEFAULT_HAS_SEEN_OEM_TIPS,
+                hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING]
+                    ?: PlongPreferences.DEFAULT_HAS_COMPLETED_ONBOARDING,
+                themeMode = normalizedThemeMode,
                 updatedAt = prefs[Keys.UPDATED_AT] ?: 0L,
             )
         }
@@ -131,6 +142,22 @@ class PlongPreferencesDataSource @Inject constructor(
         }
     }
 
+    suspend fun setHasCompletedOnboarding(completed: Boolean) {
+        update { prefs ->
+            prefs[Keys.HAS_COMPLETED_ONBOARDING] = completed
+        }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        val normalized = mode.trim().uppercase()
+        require(normalized in PlongPreferences.ALLOWED_THEME_MODES) {
+            "themeMode must be one of ${PlongPreferences.ALLOWED_THEME_MODES}, got $mode"
+        }
+        update { prefs ->
+            prefs[Keys.THEME_MODE] = normalized
+        }
+    }
+
     private suspend fun update(transform: (MutablePreferences) -> Unit) {
         dataStore.edit { prefs ->
             transform(prefs)
@@ -146,6 +173,8 @@ class PlongPreferencesDataSource @Inject constructor(
         val WA_SAF_TREE_URI = stringPreferencesKey("waSafTreeUri")
         val TG_SAF_TREE_URI = stringPreferencesKey("tgSafTreeUri")
         val HAS_SEEN_OEM_TIPS = booleanPreferencesKey("hasSeenOemTips")
+        val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("hasCompletedOnboarding")
+        val THEME_MODE = stringPreferencesKey("themeMode")
         val UPDATED_AT = longPreferencesKey("updatedAt")
     }
 

@@ -48,12 +48,22 @@ data class DeletionResult(
     val unsupportedNonMediaCount: Int = 0,
 )
 
+enum class CacheTrimFailureReason {
+    NONE,
+    SHIZUKU_UNAVAILABLE_OR_DENIED,
+    SHIZUKU_BIND_FAILED,
+    SHIZUKU_BIND_TIMEOUT,
+    SHIZUKU_COMMAND_FAILED,
+}
+
 data class CacheTrimResult(
     val engineMode: PrivilegeMode,
     val bytesFreed: Long,
     val requiresManualAppInfo: Boolean,
     val manualSettingsIntent: Intent? = null,
     val summaryNote: String,
+    val failureReason: CacheTrimFailureReason = CacheTrimFailureReason.NONE,
+    val commandExitCode: Int? = null,
 )
 
 data class ForceStopResult(
