@@ -289,7 +289,7 @@ fun SettingsScreen(
                     PlongLogo(size = 24.dp, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "100% Offline • Tanpa Iklan • v1.0",
+                        text = "100% Offline • Tanpa Iklan • v2.2.0",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

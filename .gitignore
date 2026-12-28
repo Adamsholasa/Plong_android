@@ -16,4 +16,8 @@ captures/
 *.class
 *.log
 *.hprof
+*.jks
+*.keystore
+keystore.properties
+*.sha256
 .kotlin/
